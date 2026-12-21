@@ -131,15 +131,27 @@ jobs:
             type=sha,prefix=sha-
 
       - name: Build and push to GHCR
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta-ghcr.outputs.tags }}
-          labels: ${{ steps.meta-ghcr.outputs.labels }}
-          cache-from: type=gha,scope=noyau-multi
-          cache-to: type=gha,scope=noyau-multi,mode=max
+        env:
+          TAGS: ${{ steps.meta-ghcr.outputs.tags }}
+          LABELS: ${{ steps.meta-ghcr.outputs.labels }}
+        run: |
+          set -euo pipefail
+          names=$(printf '%s\n' "$TAGS" | sed '/^$/d' | paste -sd, -)
+          echo "Publication GHCR : $names"
+          label_args=()
+          while IFS= read -r label; do
+            if [ -n "$label" ]; then label_args+=(--label "$label"); fi
+          done <<< "$LABELS"
+          # Sortie Docker (et non OCI) : préserve le HEALTHCHECK dans l'image publiée.
+          docker buildx build \
+            --platform linux/amd64,linux/arm64 \
+            --provenance=false \
+            --sbom=false \
+            --output "type=image,\"name=${names}\",push=true,oci-mediatypes=false" \
+            "${label_args[@]}" \
+            --cache-from type=gha,scope=noyau-multi \
+            --cache-to type=gha,scope=noyau-multi,mode=max \
+            .
 
       - name: Log in to Docker Hub
         if: steps.creds.outputs.enabled == 'true'
@@ -163,11 +175,22 @@ jobs:
 
       - name: Build and push to Docker Hub
         if: steps.creds.outputs.enabled == 'true'
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          platforms: linux/amd64,linux/arm64
-          push: true
-          tags: ${{ steps.meta-dockerhub.outputs.tags }}
-          labels: ${{ steps.meta-dockerhub.outputs.labels }}
-          cache-from: type=gha,scope=noyau-multi
+        env:
+          TAGS: ${{ steps.meta-dockerhub.outputs.tags }}
+          LABELS: ${{ steps.meta-dockerhub.outputs.labels }}
+        run: |
+          set -euo pipefail
+          names=$(printf '%s\n' "$TAGS" | sed '/^$/d' | paste -sd, -)
+          echo "Publication Docker Hub : $names"
+          label_args=()
+          while IFS= read -r label; do
+            if [ -n "$label" ]; then label_args+=(--label "$label"); fi
+          done <<< "$LABELS"
+          docker buildx build \
+            --platform linux/amd64,linux/arm64 \
+            --provenance=false \
+            --sbom=false \
+            --output "type=image,\"name=${names}\",push=true,oci-mediatypes=false" \
+            "${label_args[@]}" \
+            --cache-from type=gha,scope=noyau-multi \
+            .
