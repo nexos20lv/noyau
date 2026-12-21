@@ -866,7 +866,7 @@ Placez un reverse proxy TLS devant l'allocation Node (ou le conteneur Docker) et
 - `TRUST_PROXY=1` (un seul proxy) pour que les cookies `Secure`, HSTS et le rate limit par IP fonctionnent correctement.
 - Le proxy doit transmettre `Host`, `X-Forwarded-For` et `X-Forwarded-Proto`.
 - Aucun WebSocket n'est utilisé ; il n'y a rien de particulier à activer pour cela.
-- Limitez `client_max_body_size` à `1m` (l'API applicative plafonne déjà à 64 Ko).
+- Fixez `client_max_body_size` à `6m` : l'import UI (`POST /api/app/import`) accepte jusqu'à 5 Mo, tandis que l'API REST plafonne les corps à 64 Ko.
 
 ### Nginx (avec certificats Let's Encrypt, Certbot)
 
@@ -888,7 +888,7 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/noyau.example.com/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
 
-    client_max_body_size 1m;
+    client_max_body_size 6m;
 
     location / {
         proxy_pass http://127.0.0.1:3000;   # Docker Compose sur l'hôte, ou IP_du_noeud:PORT_ALLOCATION
@@ -946,6 +946,7 @@ curl -s  https://noyau.example.com/healthz
 | Le serveur écoute mais le panneau affiche hors ligne | Port différent de l'allocation | Définissez `SERVER_PORT`/`PORT` sur le port alloué. |
 | `429 rate_limited` | Boucle d'agent ou limite trop basse | Attendez la fenêtre (`Retry-After`) ou ajustez `API_RATE_LIMIT_MAX`. |
 | `403 origin_not_allowed` | Appel navigateur depuis une origine absente de `API_CORS_ORIGINS` | Ajoutez l'origine exacte (schéma + hôte + port), ou appelez l'API côté serveur. |
+| L'import échoue avec `413 Request Entity Too Large` (page HTML de Nginx) | Limite du reverse proxy inférieure aux 5 Mo de l'import | Mettez `client_max_body_size 6m;` dans Nginx (ou l'équivalent de votre proxy), puis rechargez-le. |
 | Frontend non compilé (`503`) | `dist/` absent | `npm run build` puis redémarrez. |
 | Le rechargement de `/api-access` échoue en 404 | Ancienne version ou route `/api` utilisée | L'UI est servie sur `/api-access` ; `/api` est réservé aux routes serveur. |
 | Le tableau ne se met pas à jour en direct | Proxy/reverse proxy qui bufferise le flux SSE | Désactivez le buffering sur `/api/app/events` (Nginx : `proxy_buffering off;`), ou rechargez la page. |

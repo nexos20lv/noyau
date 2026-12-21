@@ -868,7 +868,7 @@ Put a TLS reverse proxy in front of the Node allocation (or Docker container) an
 - `TRUST_PROXY=1` (single proxy) so `Secure` cookies, HSTS and per-IP rate limiting work correctly.
 - The proxy must forward `Host`, `X-Forwarded-For` and `X-Forwarded-Proto`.
 - No WebSocket is used; there is nothing special to enable for it.
-- Limit `client_max_body_size` to `1m` (the application API already caps bodies at 64 KB).
+- Set `client_max_body_size` to `6m`: the UI import (`POST /api/app/import`) accepts up to 5 MB, while the REST API caps bodies at 64 KB.
 
 ### Nginx (with Let's Encrypt certificates, Certbot)
 
@@ -890,7 +890,7 @@ server {
     ssl_certificate_key /etc/letsencrypt/live/noyau.example.com/privkey.pem;
     ssl_protocols TLSv1.2 TLSv1.3;
 
-    client_max_body_size 1m;
+    client_max_body_size 6m;
 
     location / {
         proxy_pass http://127.0.0.1:3000;   # Docker Compose on the host, or NODE_IP:ALLOCATION_PORT
@@ -948,6 +948,7 @@ curl -s  https://noyau.example.com/healthz
 | Server is listening but the panel shows offline | Port differs from the allocation | Set `SERVER_PORT`/`PORT` to the allocated port. |
 | `429 rate_limited` | Agent loop or limit set too low | Wait for the window (`Retry-After`) or adjust `API_RATE_LIMIT_MAX`. |
 | `403 origin_not_allowed` | Browser call from an origin not listed in `API_CORS_ORIGINS` | Add the exact origin (scheme + host + port), or call the API server-side. |
+| Import fails with `413 Request Entity Too Large` (Nginx HTML page) | Reverse proxy body limit is below the 5 MB import size | Set `client_max_body_size 6m;` in Nginx (or the equivalent in your proxy), then reload it. |
 | Frontend not built (`503`) | `dist/` missing | `npm run build`, then restart. |
 | Reloading `/api-access` fails with 404 | Old version or `/api` route used | The UI is served at `/api-access`; `/api` is reserved for server routes. |
 | Board does not update live | Proxy/reverse proxy buffering the SSE stream | Disable buffering on `/api/app/events` (Nginx: `proxy_buffering off;`), or reload the page. |
