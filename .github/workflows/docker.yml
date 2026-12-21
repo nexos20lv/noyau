@@ -89,20 +89,20 @@ jobs:
       contents: read
       packages: write
     env:
-      DOCKERHUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+      DOCKERHUB_USERNAME: nexos20
       DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Check Docker Hub secrets
+      - name: Check Docker Hub token
         id: creds
         run: |
-          if [ -n "$DOCKERHUB_USERNAME" ] && [ -n "$DOCKERHUB_TOKEN" ]; then
+          if [ -n "$DOCKERHUB_TOKEN" ]; then
             echo "enabled=true" >> "$GITHUB_OUTPUT"
           else
             echo "enabled=false" >> "$GITHUB_OUTPUT"
-            echo "::notice title=Docker Hub ignoré::Ajoutez les secrets DOCKERHUB_USERNAME et DOCKERHUB_TOKEN pour publier aussi sur Docker Hub."
+            echo "::notice title=Docker Hub ignoré::Ajoutez le secret DOCKERHUB_TOKEN pour publier aussi sur docker.io/nexos20/noyau."
           fi
 
       - name: Set up QEMU
