@@ -23,11 +23,13 @@ function normalizeOrigin(value) {
 }
 
 function parseTrustProxy(value) {
-  if (!value) return false;
-  if (/^\d+$/.test(value)) return Number(value);
-  if (value === 'true') return 1;
-  if (value === 'false') return false;
-  return value;
+  // Docker --env-file ne retire pas les commentaires en ligne : on les tolère.
+  const raw = String(value ?? '').replace(/\s+#.*$/, '').trim();
+  if (!raw) return false;
+  if (/^\d+$/.test(raw)) return Number(raw);
+  if (raw === 'true') return 1;
+  if (raw === 'false') return false;
+  return raw;
 }
 
 function firstValidIntFromEnv(names, fallback, options) {

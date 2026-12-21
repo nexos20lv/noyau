@@ -5,6 +5,7 @@ data/
 .env.*
 !.env.example
 *.log
+noyau-data-*.tar.gz
 .DS_Store
 Thumbs.db
 .cloud-attachments/

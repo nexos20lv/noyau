@@ -1,0 +1,27 @@
+name: noyau
+
+services:
+  noyau:
+    image: ${NOYAU_IMAGE:-ghcr.io/nexos20lv/noyau:latest}
+    build:
+      context: .
+    restart: unless-stopped
+    init: true
+    env_file:
+      - .env
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      HOST: 0.0.0.0
+      PORT: 3000
+      DATA_DIR: /data
+    ports:
+      - "${NOYAU_BIND:-127.0.0.1}:${NOYAU_PORT:-3000}:3000"
+    volumes:
+      - data:/data
+    stop_grace_period: 15s
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  data:
+    name: noyau-data

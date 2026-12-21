@@ -11,10 +11,11 @@
 
 <p align="center">
   <a href="https://github.com/nexos20lv/noyau/actions/workflows/ci.yml"><img src="https://github.com/nexos20lv/noyau/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="https://github.com/nexos20lv/noyau/actions/workflows/docker.yml"><img src="https://github.com/nexos20lv/noyau/actions/workflows/docker.yml/badge.svg" alt="Docker" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-8957e5" alt="Licence MIT" /></a>
   <img src="https://img.shields.io/badge/Node.js-%E2%89%A5%2022.12-339933?logo=node.js&amp;logoColor=white" alt="Node.js ≥ 22.12" />
   <img src="https://img.shields.io/badge/API-REST%20v1-8957e5" alt="API REST v1" />
-  <img src="https://img.shields.io/badge/Docker-aucun-141417" alt="Zéro Docker" />
+  <a href="https://github.com/nexos20lv/noyau/pkgs/container/noyau"><img src="https://img.shields.io/badge/Docker-ghcr.io%2Fnexos20lv%2Fnoyau-2496ED?logo=docker&amp;logoColor=white" alt="Image Docker ghcr.io/nexos20lv/noyau" /></a>
 </p>
 
 <p align="center">
@@ -23,13 +24,13 @@
 
 Tableau de bord développeur personnel : plusieurs projets, un tableau de tâches en trois colonnes, des infos & notes copiables, des clés API scopées, un journal d'audit et une API REST pour vos agents IA.
 
-- **Un seul processus Node.js**, sans Docker, sans `systemd`, sans privilège root.
+- **Un seul processus Node.js** : pas besoin de Docker, de `systemd` ni de privilège root ; une image Docker (GHCR) et un `compose.yaml` sont aussi fournis.
 - **SQLite local** dans `DATA_DIR` (WAL, `synchronous=FULL`, clés étrangères actives).
 - **UI React** servie par le même serveur Express que l'API.
 - **Accès UI** par Google OAuth, restreint à `ALLOWED_EMAILS` ; **API agents** par `Authorization: Bearer <clé>`, jamais par cookie.
 - Direction artistique : brutalisme tactile et grille suisse, sombre, sans dégradé néon, sans glassmorphism, sans coins arrondis.
 
-> Documentation destinée à l'exploitation : ce README couvre l'installation locale, la sécurité, la référence API et la mise en ligne sur Pterodactyl.
+> Documentation destinée à l'exploitation : ce README couvre l'installation locale, Docker, la sécurité, la référence API et la mise en ligne sur Pterodactyl.
 
 ---
 
@@ -45,9 +46,10 @@ Tableau de bord développeur personnel : plusieurs projets, un tableau de tâche
 - [7. Interface](#7-interface)
 - [8. API REST `/api/v1`](#8-api-rest-apiv1)
 - [9. Tests, seed et sauvegardes](#9-tests-seed-et-sauvegardes)
-- [10. Mise en ligne sur Pterodactyl](#10-mise-en-ligne-sur-pterodactyl)
-- [11. Reverse proxy et HTTPS](#11-reverse-proxy-et-https)
-- [12. Dépannage](#12-dépannage)
+- [10. Déploiement Docker](#10-déploiement-docker)
+- [11. Mise en ligne sur Pterodactyl](#11-mise-en-ligne-sur-pterodactyl)
+- [12. Reverse proxy et HTTPS](#12-reverse-proxy-et-https)
+- [13. Dépannage](#13-dépannage)
 - [Contribuer](#contribuer)
 - [Licence](#licence)
 
@@ -120,7 +122,12 @@ Pas d'ORM, pas de bundler serveur, pas de TypeScript côté serveur : le code re
 │   └── pages/                # Overview, Workspace, ApiAccess
 ├── public/favicon.svg
 ├── docs/screenshots/         # Captures utilisées par ce README
-├── .github/workflows/ci.yml  # CI GitHub Actions : build + tests sur Node.js 22
+├── .github/workflows/
+│   ├── ci.yml                # CI : build + tests sur Node.js 22
+│   └── docker.yml            # Image Docker : build, smoke test, publication GHCR (et Docker Hub optionnel)
+├── Dockerfile                # Image de production multi-étapes (non root, healthcheck, volume /data)
+├── compose.yaml              # Docker Compose : image + volume noyau-data + configuration via .env
+├── .dockerignore
 ├── scripts/seed.js           # Démo optionnelle (4 projets, 19 tâches, 13 notes)
 ├── tests/api.test.js         # Suite backend (auth, CRUD, clés, scopes, sync, CORS, audit, SIGTERM…)
 ├── data/                     # Généré : noyau.sqlite (+ -wal/-shm). Ignoré par git.
@@ -158,6 +165,8 @@ npm start
 ```
 
 Ouvrez <http://127.0.0.1:3000>. Sans identifiants Google dans `.env`, le bouton Google est désactivé et le bouton **Entrée locale** apparaît uniquement en développement.
+
+> Déploiement conteneurisé : voir la [section 10](#10-déploiement-docker). Avec Docker Compose, toute la configuration se fait dans `.env`.
 
 ### Seed de démonstration (optionnel)
 
@@ -543,7 +552,7 @@ Les erreurs de l'API UI (`/api/app`) suivent la même enveloppe (`authentication
 npm test
 ```
 
-La CI GitHub Actions (`.github/workflows/ci.yml`) rejoue `npm ci`, `npm run build` et `npm test` sur Node.js 22 à chaque push et pull request.
+La CI GitHub Actions (`.github/workflows/ci.yml`) rejoue `npm ci`, `npm run build` et `npm test` sur Node.js 22 à chaque push et pull request. Le workflow Docker (`.github/workflows/docker.yml`) construit l'image, exécute un smoke test du conteneur (santé, UI, connexion locale, volume `/data`, utilisateur non root) puis publie l'image sur GHCR (section 10).
 
 `tests/api.test.js` lance le serveur dans des processus enfants isolés (ports libres, `DATA_DIR` temporaire supprimé ensuite) et vérifie notamment :
 
@@ -573,16 +582,150 @@ La CI GitHub Actions (`.github/workflows/ci.yml`) rejoue `npm ci`, `npm run buil
 
 ---
 
-## 10. Mise en ligne sur Pterodactyl
+## 10. Déploiement Docker
 
-Aucun `Dockerfile`, aucun `docker-compose`, aucun `systemd`. L'application est un simple processus Node.js, compatible avec un egg Node.js de Pterodactyl (hébergé ou auto-hébergé).
+L'application est publiée sous forme d'image Docker prête à l'emploi :
 
-### 10.1 Egg et version de Node
+- **GitHub Container Registry** : `ghcr.io/nexos20lv/noyau:latest` (multi-architecture `linux/amd64` et `linux/arm64`) ;
+- **Docker Hub** : le workflow `.github/workflows/docker.yml` est prêt à publier `docker.io/<DOCKERHUB_USERNAME>/noyau` dès que les secrets `DOCKERHUB_USERNAME` et `DOCKERHUB_TOKEN` sont ajoutés au dépôt (voir 10.4).
+
+L'image est construite en deux étapes : Vite compile l'interface, puis les dépendances de développement sont retirées. Le conteneur final :
+
+- tourne avec l'utilisateur non root `node` (uid 1000) ;
+- écoute sur `0.0.0.0:3000` avec `NODE_ENV=production`, `HOST=0.0.0.0`, `PORT=3000` et `DATA_DIR=/data` par défaut ;
+- stocke SQLite dans le volume `/data` (aucune donnée dans l'image) ;
+- expose un `HEALTHCHECK` sur `/healthz` et s'arrête proprement sur `SIGTERM` ;
+- ne contient ni `.env`, ni secret, ni code source frontend.
+
+### 10.1 Démarrage rapide avec Docker Compose
+
+Toute la configuration de l'application tient dans un seul fichier `.env`.
+
+```bash
+git clone https://github.com/nexos20lv/noyau.git
+cd noyau
+cp .env.example .env
+# Éditez .env : APP_URL, ALLOWED_EMAILS, GOOGLE_CLIENT_ID, GOOGLE_CLIENT_SECRET
+docker compose pull      # récupère ghcr.io/nexos20lv/noyau:latest
+docker compose up -d
+```
+
+Éditez `.env` (section 4) :
+
+```dotenv
+NODE_ENV=production
+APP_URL=https://noyau.example.com
+ALLOWED_EMAILS=vous@gmail.com,collegue@exemple.fr
+GOOGLE_CLIENT_ID=xxxxxxxxxxxx.apps.googleusercontent.com
+GOOGLE_CLIENT_SECRET=GOCSPX-...
+# Derrière Nginx, Caddy ou Cloudflare Tunnel ; laissez vide en accès direct :
+TRUST_PROXY=1
+```
+
+> Dans `.env`, mettez les commentaires sur leur propre ligne : `docker run --env-file` conserve les commentaires en fin de ligne dans la valeur, ce qui peut fausser une variable.
+
+Dans le conteneur, `compose.yaml` force `HOST=0.0.0.0`, `PORT=3000` et `DATA_DIR=/data`. Les données sont conservées dans le volume Docker nommé `noyau-data`. Les variables optionnelles propres à Compose sont documentées à la fin de `.env.example` :
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `NOYAU_BIND` | `127.0.0.1` | Interface de la machine hôte où le port est publié. Gardez `127.0.0.1` derrière un reverse proxy ; utilisez `0.0.0.0` pour un accès direct. |
+| `NOYAU_PORT` | `3000` | Port publié sur la machine hôte. |
+| `NOYAU_IMAGE` | `ghcr.io/nexos20lv/noyau:latest` | Image utilisée par Compose (`nexos20lv/noyau:latest` pour Docker Hub, ou une autre image si votre compte Docker Hub diffère). |
+
+Vérifications :
+
+```bash
+docker compose ps
+docker compose logs --tail=50 noyau
+curl -s http://127.0.0.1:3000/healthz
+# {"status":"ok"}
+```
+
+Pour construire l'image localement depuis les sources au lieu de la télécharger :
+
+```bash
+docker compose up -d --build
+```
+
+Pour un essai local sans Google OAuth, mettez dans `.env` `NODE_ENV=development`, `APP_URL=http://localhost:3000`, `ALLOWED_EMAILS=dev@noyau.local` et `DEV_LOGIN_EMAIL=dev@noyau.local`, puis `docker compose up -d`. Le bouton **Entrée locale** apparaît. N'utilisez jamais ce mode sur un serveur exposé publiquement. Toute modification de `.env` nécessite `docker compose up -d` pour recréer le conteneur.
+
+Pour insérer la démo (4 projets, 19 tâches, 13 notes) dans une base vide : `docker compose exec noyau node scripts/seed.js` (ou `docker exec noyau node scripts/seed.js`). N'ajoutez pas `--reset` sur des données réelles : cela efface tout.
+
+### 10.2 Docker sans Compose
+
+```bash
+cp .env.example .env
+# Éditez .env, puis :
+docker run -d --name noyau \
+  --restart unless-stopped \
+  --init \
+  -p 127.0.0.1:3000:3000 \
+  --env-file .env \
+  -e NODE_ENV=production -e HOST=0.0.0.0 -e PORT=3000 -e DATA_DIR=/data \
+  -v noyau-data:/data \
+  ghcr.io/nexos20lv/noyau:latest
+```
+
+- Les options `-e` placées après `--env-file` imposent la configuration interne du conteneur (`DATA_DIR=/data`, port `3000`, etc.) tout en lisant `APP_URL`, `ALLOWED_EMAILS` et les identifiants Google depuis `.env`.
+- Le volume nommé `noyau-data` est le même que celui de Compose : vous pouvez passer de l'un à l'autre sans perdre les données.
+- `docker run` ne lit pas `.env` pour le port publié : adaptez `-p` et `-e PORT=…` ensemble si vous changez de port.
+- Pour un essai local, remplacez `NODE_ENV=production` par `NODE_ENV=development` et ajoutez les variables de développement dans `.env`.
+
+### 10.3 Mise à jour, sauvegarde et restauration
+
+**Mise à jour** (les données du volume sont conservées, le schéma SQLite est migré au démarrage) :
+
+```bash
+docker compose pull && docker compose up -d
+# ou, pour reconstruire depuis les sources :
+docker compose up -d --build
+```
+
+**Sauvegarde à froid du volume** (archive écrite sur la machine hôte) :
+
+```bash
+docker compose stop noyau
+docker run --rm -v noyau-data:/data alpine tar czf - -C /data . > "noyau-data-$(date +%F-%H%M).tar.gz"
+docker compose start noyau
+```
+
+**Restauration** (conteneur arrêté) :
+
+```bash
+docker compose down
+docker run --rm -i -v noyau-data:/data alpine sh -c \
+  'rm -rf /data/* && tar xzf - -C /data && chown -R 1000:1000 /data' \
+  < noyau-data-AAAA-MM-JJ-HHMM.tar.gz
+docker compose up -d
+```
+
+Le fichier `noyau-data-*.tar.gz` contient toute la base et des données sensibles : il est ignoré par git et ne doit pas être publié.
+
+> `docker compose down -v` supprime le volume et donc toutes les données. N'utilisez cette commande que pour repartir d'une base vide.
+
+### 10.4 Publier l'image sur Docker Hub
+
+Le workflow **Docker** (`.github/workflows/docker.yml`) construit et teste l'image à chaque push et pull request, puis publie `ghcr.io/nexos20lv/noyau` sur `main` et sur les tags `v*` (tags `latest`, `main`, `sha-…`, et tags de release comme `1.1`, `1.1.0`). Pour publier aussi sur Docker Hub :
+
+1. Créez un compte Docker Hub (par exemple `nexos20lv`) et un **access token** avec les droits lecture/écriture (*Account settings → Personal access tokens*).
+2. Dans le dépôt GitHub : **Settings → Secrets and variables → Actions**, ajoutez `DOCKERHUB_USERNAME` et `DOCKERHUB_TOKEN`.
+3. Relancez le workflow **Docker** (*Actions → Docker → Run workflow*). L'image est publiée sur `docker.io/<DOCKERHUB_USERNAME>/noyau` avec les mêmes tags.
+4. Si votre compte Docker Hub n'est pas `nexos20lv`, mettez `NOYAU_IMAGE=<compte>/noyau:latest` dans `.env` pour que Compose utilise cette image.
+
+Sans ces secrets, le job Docker Hub est simplement ignoré et seul GHCR est publié.
+
+---
+
+## 11. Mise en ligne sur Pterodactyl
+
+Aucun conteneur n'est requis pour Pterodactyl : l'application reste un simple processus Node.js, compatible avec un egg Node.js (hébergé ou auto-hébergé). Le `Dockerfile` et `compose.yaml` fournis servent au déploiement Docker (section 10) ; Pterodactyl n'en a pas besoin.
+
+### 11.1 Egg et version de Node
 
 - Choisissez un **egg Node.js générique** avec **Node.js 22 LTS** (minimum `22.12`). Les binaires natifs de `better-sqlite3` et Vite 8 en dépendent.
 - Si vous changez de version majeure de Node plus tard, supprimez `node_modules` et relancez `npm ci --include=dev` : les modules natifs doivent être recompilés pour la nouvelle version.
 
-### 10.2 Envoyer les fichiers
+### 11.2 Envoyer les fichiers
 
 Envoyez à la racine du serveur (`/home/container`) les fichiers nécessaires à l'exécution, **sans** `node_modules/`, `dist/`, `data/`, `.env`, ni fichiers temporaires :
 
@@ -594,7 +737,7 @@ package.json  package-lock.json  vite.config.js  index.html
 
 Les dossiers `docs/`, `.github/` et les fichiers `LICENSE`, `.editorconfig` ne sont pas requis pour faire tourner l'application : vous pouvez les omettre. Vous pouvez aussi cloner votre dépôt Git depuis le panneau si l'egg le permet.
 
-### 10.3 Installer et construire
+### 11.3 Installer et construire
 
 Dans la console du serveur Pterodactyl (ou via un terminal si votre hébergeur en donne un) :
 
@@ -607,7 +750,7 @@ npm run build
 
 Si votre egg n'offre pas de console shell : mettez temporairement la **Startup Command** à `npm ci --include=dev && npm run build`, démarrez une fois, attendez la fin du build (le serveur ne reste pas lancé), puis remettez la commande de démarrage ci-dessous.
 
-### 10.4 Variables d'environnement (panneau)
+### 11.4 Variables d'environnement (panneau)
 
 Créez les variables suivantes dans l'onglet *Startup* / *Variables* de votre serveur (elles sont prioritaires sur `.env`) :
 
@@ -629,7 +772,7 @@ Créez les variables suivantes dans l'onglet *Startup* / *Variables* de votre se
 
 Ne définissez **pas** `DEV_LOGIN_EMAIL` en production (elle serait ignorée, mais autant ne pas la mettre). N'ajoutez `PORT` et `SERVER_PORT` que si votre egg ne fournit pas déjà l'un des deux.
 
-### 10.5 Commande de démarrage
+### 11.5 Commande de démarrage
 
 ```text
 node server/index.js
@@ -645,21 +788,21 @@ Les deux lisent `PORT` puis `SERVER_PORT`, écoutent sur `HOST`, créent `DATA_D
 
 L'arrêt depuis le panneau envoie `SIGTERM` : le serveur ferme l'écoute, vide le WAL (`wal_checkpoint(TRUNCATE)`), ferme SQLite et sort avec le code 0 (forçage après 10 s si des connexions traînent).
 
-### 10.6 Port et dossier de données
+### 11.6 Port et dossier de données
 
 - Déclarez l'allocation (port) dans Pterodactyl et reportez-la dans `SERVER_PORT`/`PORT`.
 - L'application écoute sur `0.0.0.0` par défaut, ce qui convient à une allocation Pterodactyl publique.
 - Le dossier `DATA_DIR` doit être accessible en écriture par l'utilisateur du conteneur (`/home/container` en général). En cas d'erreur `SQLITE_CANTOPEN` ou `EACCES`, vérifiez les permissions du dossier `data/` via le gestionnaire de fichiers ou `chown -R` depuis la console si elle est disponible.
 - N'utilisez qu'**une seule instance** Pterodactyl sur un même `DATA_DIR`.
 
-### 10.7 Google OAuth en production
+### 11.7 Google OAuth en production
 
 1. Déclarez `https://noyau.example.com` en *Authorized JavaScript origin*.
 2. Déclarez `https://noyau.example.com/api/auth/google/callback` en *Authorized redirect URI*.
 3. Ajoutez les e-mails autorisés comme test users si l'écran de consentement est en mode *Testing*.
 4. Vérifiez que `APP_URL` correspond exactement à `https://noyau.example.com` (protocole et domaine compris), sinon Google renvoie `redirect_uri_mismatch` ou le cookie de session n'est pas posé sur le bon domaine.
 
-### 10.8 Backups Pterodactyl
+### 11.8 Backups Pterodactyl
 
 - Programmez un backup du serveur incluant `data/` (ou uniquement `data/noyau.sqlite` via une tâche planifiée).
 - Pour un backup à chaud parfaitement cohérent, préférez un arrêt du serveur dans la tâche planifiée (ou un backup du dossier `data/` entier incluant `-wal`/`-shm`), puis redémarrage.
@@ -667,12 +810,12 @@ L'arrêt depuis le panneau envoie `SIGTERM` : le serveur ferme l'écoute, vide l
 
 ---
 
-## 11. Reverse proxy et HTTPS
+## 12. Reverse proxy et HTTPS
 
-Placez un reverse proxy TLS devant l'allocation Node et **n'exposez pas** le port applicatif publiquement si possible.
+Placez un reverse proxy TLS devant l'allocation Node (ou le conteneur Docker) et **n'exposez pas** le port applicatif publiquement si possible.
 
 - `APP_URL=https://noyau.example.com`
-- `HOST=0.0.0.0` côté Pterodactyl (le conteneur doit être joignable sur son allocation).
+- `HOST=0.0.0.0` côté Pterodactyl (le conteneur doit être joignable sur son allocation). Avec Docker, `HOST=0.0.0.0` est déjà forcé dans le conteneur et `NOYAU_BIND=127.0.0.1` limite l'exposition à la machine hôte.
 - `TRUST_PROXY=1` (un seul proxy) pour que les cookies `Secure`, HSTS et le rate limit par IP fonctionnent correctement.
 - Le proxy doit transmettre `Host`, `X-Forwarded-For` et `X-Forwarded-Proto`.
 - Aucun WebSocket n'est utilisé ; il n'y a rien de particulier à activer pour cela.
@@ -701,7 +844,7 @@ server {
     client_max_body_size 1m;
 
     location / {
-        proxy_pass http://127.0.0.1:3000;   # ou IP_du_noeud:PORT_ALLOCATION
+        proxy_pass http://127.0.0.1:3000;   # Docker Compose sur l'hôte, ou IP_du_noeud:PORT_ALLOCATION
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -736,7 +879,7 @@ curl -s  https://noyau.example.com/healthz
 
 ---
 
-## 12. Dépannage
+## 13. Dépannage
 
 | Symptôme | Cause probable | Solution |
 | --- | --- | --- |
@@ -747,6 +890,10 @@ curl -s  https://noyau.example.com/healthz
 | `403 csrf_failed` | En-tête `X-CSRF-Token` absent/invalide | Rechargez la page ; l'UI le renvoie automatiquement. Pour un appel manuel : récupérez `csrfToken` via `GET /api/auth/me` avec le cookie. |
 | `401 authentication_required` en boucle | Session expirée, supprimée, ou e-mail retiré de la liste blanche | Reconnectez-vous. |
 | `SQLITE_CANTOPEN` / `EACCES` | `DATA_DIR` non inscriptible | Corrigez les permissions ou le chemin (`./data`). |
+| `env file .env not found` (Docker Compose) | `.env` absent à côté de `compose.yaml` | `cp .env.example .env`, renseignez les variables puis relancez. |
+| `EACCES` sur `/data` avec un dossier monté | Dossier de l'hôte non accessible à l'uid 1000 (`node`) | Utilisez le volume nommé `noyau-data`, ou `chown -R 1000:1000 ./data`. |
+| Conteneur Docker `unhealthy` | Variables manquantes ou port interne différent | `docker compose logs noyau` ; vérifiez `PORT`/`SERVER_PORT` et `APP_URL`. |
+| `exec format error` au démarrage du conteneur | Image d'une autre architecture | Utilisez l'image multi-arch publiée (`linux/amd64`, `linux/arm64`) ou `docker compose up -d --build`. |
 | `Could not locate the bindings file` / `NODE_MODULE_VERSION` | `node_modules` installé avec une autre version de Node | `rm -rf node_modules && npm ci --include=dev && npm run build`. |
 | `vite: not found` au build | `NODE_ENV=production` pendant `npm ci` | `npm ci --include=dev && npm run build`. |
 | Le serveur écoute mais le panneau affiche hors ligne | Port différent de l'allocation | Définissez `SERVER_PORT`/`PORT` sur le port alloué. |
@@ -755,7 +902,7 @@ curl -s  https://noyau.example.com/healthz
 | Frontend non compilé (`503`) | `dist/` absent | `npm run build` puis redémarrez. |
 | Le rechargement de `/api-access` échoue en 404 | Ancienne version ou route `/api` utilisée | L'UI est servie sur `/api-access` ; `/api` est réservé aux routes serveur. |
 
-Journalisation : le serveur écrit sur la sortie standard et la sortie d'erreur (visibles dans la console Pterodactyl). Les secrets, jetons de session, clés API et mots de passe n'y sont jamais journalisés.
+Journalisation : le serveur écrit sur la sortie standard et la sortie d'erreur (visibles dans la console Pterodactyl ou via `docker compose logs noyau`). Les secrets, jetons de session, clés API et mots de passe n'y sont jamais journalisés.
 
 ---
 

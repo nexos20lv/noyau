@@ -1099,3 +1099,15 @@ test('NOYAU — production désactive l’entrée locale, HSTS et cookies Secure
     secure.cleanup();
   }
 });
+
+test('NOYAU — TRUST_PROXY tolère les espaces et les commentaires en ligne', async (t) => {
+  const srv = await startServer({ TRUST_PROXY: '1   # derrière un reverse proxy' });
+  t.after(async () => {
+    await srv.stop();
+    srv.cleanup();
+  });
+
+  const health = await call(srv.base, '/healthz');
+  assert.equal(health.status, 200);
+  assert.deepEqual(health.json, { status: 'ok' });
+});
