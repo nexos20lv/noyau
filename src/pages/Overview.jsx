@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { ArrowRight, ArrowUpRight, CalendarDays, Download, Plus, Upload } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, Bell, CalendarDays, Download, Plus, Upload } from 'lucide-react';
 import { apiBlob, describeError, isAuthError } from '../lib/api.js';
 import {
   formatDueDate,
@@ -14,6 +14,7 @@ import {
 import { useI18n } from '../lib/i18n.jsx';
 import ProjectFormModal from '../components/ProjectFormModal.jsx';
 import ImportModal from '../components/ImportModal.jsx';
+import ReminderModal from '../components/ReminderModal.jsx';
 import { EmptyBlock, PriorityBadge, ProgressBar, StatusTag } from '../components/ui.jsx';
 import { useToast } from '../components/Toast.jsx';
 
@@ -37,6 +38,7 @@ export default function Overview({ bootstrap, refreshBootstrap, onAuthLost }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const [createOpen, setCreateOpen] = useState(false);
   const [importOpen, setImportOpen] = useState(false);
+  const [reminderOpen, setReminderOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
   const { push } = useToast();
 
@@ -161,6 +163,12 @@ export default function Overview({ bootstrap, refreshBootstrap, onAuthLost }) {
               {' · '}
               {t('overview.todayDue', { padded: pad2(dueTodayTasks.length) })}
             </span>
+          </div>
+          <div className="section-toolbar-actions">
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setReminderOpen(true)}>
+              <Bell size={14} aria-hidden="true" />
+              <span>{t('remindersPanel.openButton')}</span>
+            </button>
           </div>
         </div>
         {todayTasks.length === 0 ? (
@@ -382,6 +390,12 @@ export default function Overview({ bootstrap, refreshBootstrap, onAuthLost }) {
         <ImportModal
           onClose={() => setImportOpen(false)}
           onImported={handleImported}
+          onAuthLost={onAuthLost}
+        />
+      )}
+      {reminderOpen && (
+        <ReminderModal
+          onClose={() => setReminderOpen(false)}
           onAuthLost={onAuthLost}
         />
       )}

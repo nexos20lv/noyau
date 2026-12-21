@@ -13,6 +13,9 @@ import { zodDetails } from './validate.js';
 import authRouter from './routes/auth.js';
 import appRouter from './routes/app.js';
 import apiV1Router from './routes/v1.js';
+import shareRouter from './routes/share.js';
+import webhooksRouter from './routes/webhooks.js';
+import mcpRouter from './routes/mcp.js';
 
 export function createApp() {
   const app = express();
@@ -62,10 +65,13 @@ export function createApp() {
   });
 
   app.use('/api/auth', authRouter);
+  app.use('/api/share', shareRouter);
+  app.use('/api/webhooks', changeEvents, webhooksRouter);
   app.use('/api/app', changeEvents, appRouter);
 
   // Audit wraps CORS and auth so rejected calls are logged too.
   app.use('/api/v1', auditApiCalls, apiCors, changeEvents, apiV1Router);
+  app.use('/api/mcp', changeEvents, mcpRouter);
 
   app.use('/api', (req, res, next) => {
     next(new AppError(404, 'not_found', t('errors.routeApi')));

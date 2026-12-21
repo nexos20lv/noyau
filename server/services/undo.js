@@ -117,7 +117,7 @@ export const undoActivity = db.transaction((activityId) => {
   if (row.undone_at) throw conflict('activity_already_undone', t('undo.alreadyUndone'));
   if (!row.undoable) throw conflict('activity_not_undoable', t('undo.notUndoable'));
 
-  const { before, after } = row.parsedData ?? {};
+  const { before, after, meta } = row.parsedData ?? {};
   const timestamp = nowIso();
 
   if (row.entity_type === 'project') {
@@ -205,6 +205,7 @@ export const undoActivity = db.transaction((activityId) => {
       action: row.action,
       before,
       after,
+      meta,
       fallback: row.summary,
     }),
   };

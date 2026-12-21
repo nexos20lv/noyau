@@ -345,6 +345,22 @@ noyau task add ${sampleSlug} "${t('apiAccess.cliTaskTitle')}" --due 2026-12-31
 noyau today
 noyau activity ${sampleSlug}`, [origin, sampleSlug, t]);
 
+  const remoteMcpUrl = `${origin}/api/mcp`;
+
+  const remoteMcpConfig = useMemo(() => `{
+  "mcpServers": {
+    "noyau-remote": {
+      "type": "http",
+      "url": "${origin}/api/mcp",
+      "headers": {
+        "Authorization": "Bearer nyu_..."
+      }
+    }
+  }
+}`, [origin]);
+
+  const remoteMcpCurl = useMemo(() => `curl -s -X POST "${origin}/api/mcp" \\\n  -H "Authorization: Bearer nyu_..." \\\n  -H "Content-Type: application/json" \\\n  -H "Accept: application/json, text/event-stream" \\\n  -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}'`, [origin]);
+
   const handleRefresh = async () => {
     setRefreshing(true);
     try {
@@ -697,6 +713,51 @@ noyau activity ${sampleSlug}`, [origin, sampleSlug, t]);
             <p className="code-caption">
               <RichText text={t('apiAccess.cliCaption', { sampleSlug })} />
             </p>
+          </div>
+        </div>
+      </section>
+
+      <section className="panel mcp-panel remote-mcp-panel">
+        <div className="panel-head">
+          <div>
+            <span className="eyebrow">{t('remoteMcp.eyebrow')}</span>
+            <h2>{t('remoteMcp.title')}</h2>
+          </div>
+          <span className="panel-meta mono">{t('remoteMcp.meta')}</span>
+        </div>
+        <div className="remote-mcp-body">
+          <p className="prompt-intro">{t('remoteMcp.intro')}</p>
+          <div className="remote-mcp-facts">
+            <div className="remote-mcp-fact">
+              <span className="mono-label">{t('remoteMcp.endpointLabel')}</span>
+              <code>POST {remoteMcpUrl}</code>
+              <CopyButton text={remoteMcpUrl} label={t('common.copy')} toastMessage={t('remoteMcp.copiedToast')} />
+            </div>
+            <div className="remote-mcp-fact">
+              <span className="mono-label">{t('remoteMcp.authLabel')}</span>
+              <code>{t('remoteMcp.authValue')}</code>
+            </div>
+          </div>
+          <div className="mcp-grid">
+            <div className="mcp-col">
+              <div className="code-example">
+                <div className="code-example-head">
+                  <span className="mono">{t('remoteMcp.configHeader')}</span>
+                  <CopyButton text={remoteMcpConfig} label={t('common.copy')} toastMessage={t('remoteMcp.copiedToast')} />
+                </div>
+                <pre><code>{remoteMcpConfig}</code></pre>
+              </div>
+            </div>
+            <div className="mcp-col">
+              <div className="code-example">
+                <div className="code-example-head">
+                  <span className="mono">{t('remoteMcp.curlHeader')}</span>
+                  <CopyButton text={remoteMcpCurl} label={t('common.copy')} toastMessage={t('remoteMcp.copiedToast')} />
+                </div>
+                <pre><code>{remoteMcpCurl}</code></pre>
+              </div>
+              <p className="code-caption">{t('remoteMcp.caption')}</p>
+            </div>
           </div>
         </div>
       </section>

@@ -172,6 +172,22 @@ export const keyCreateSchema = z
 
 export const idParamSchema = z.coerce.number().int().positive();
 
+export const shareCreateSchema = z
+  .object({
+    kind: z.enum(['project', 'note']),
+    targetId: z.number().int().positive(),
+    expiresInDays: z.number().int().min(1).max(90).default(7),
+    label: z.string().trim().max(60, 'validation.max60').optional(),
+  })
+  .strict();
+
+export const repoTaskSchema = z
+  .object({
+    kind: z.enum(['issue', 'pr', 'mr']),
+    number: z.number().int().positive().max(99999999),
+  })
+  .strict();
+
 export const searchQuerySchema = z
   .string()
   .trim()

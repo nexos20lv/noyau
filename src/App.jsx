@@ -10,6 +10,7 @@ import Shell from './components/Shell.jsx';
 import Overview from './pages/Overview.jsx';
 import Workspace from './pages/Workspace.jsx';
 import ApiAccess from './pages/ApiAccess.jsx';
+import SharedView from './pages/SharedView.jsx';
 
 function BootScreen({ error, onRetry }) {
   const { t } = useI18n();
@@ -244,7 +245,10 @@ export default function App() {
   return (
     <ToastProvider>
       <BrowserRouter>
-        <Root />
+        <Routes>
+          <Route path="/share/:token" element={<SharedView />} />
+          <Route path="*" element={<Root />} />
+        </Routes>
       </BrowserRouter>
     </ToastProvider>
   );

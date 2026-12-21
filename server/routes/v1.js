@@ -1,17 +1,16 @@
 import { Router } from 'express';
 import express from 'express';
 import { z } from 'zod';
-import { config } from '../config.js';
 import { AppError, notFound } from '../errors.js';
 import { t } from '../i18n.js';
 import { parseId, parseWith } from '../validate.js';
 import {
-  createRateLimiter,
   requireApiAuth,
   requireJsonBody,
   requireScope,
   setRateLimitHeaders,
 } from '../middleware.js';
+import { apiIpLimiter as ipLimiter, apiKeyLimiter as keyLimiter } from '../rateLimits.js';
 import {
   createProject,
   listProjects,
@@ -35,8 +34,8 @@ import {
 } from '../services/notes.js';
 import {
   READ_SCOPES,
-  applySync,
   buildSnapshot,
+  runSyncRequest,
 } from '../services/sync.js';
 import { actorFromRequest, listProjectActivity } from '../services/activity.js';
 import {
@@ -53,17 +52,6 @@ import {
 } from '../schemas.js';
 
 const router = Router();
-
-const ipLimiter = createRateLimiter({
-  windowMs: config.apiRateLimit.windowMs,
-  max: config.apiRateLimit.max * 2,
-  name: 'api-ip',
-});
-const keyLimiter = createRateLimiter({
-  windowMs: config.apiRateLimit.windowMs,
-  max: config.apiRateLimit.max,
-  name: 'api-key',
-});
 
 const projectsQuerySchema = z
   .object({
@@ -261,21 +249,7 @@ router.get('/sync', (req, res) => {
 
 router.post('/sync', (req, res) => {
   const payload = parseWith(syncSchema, req.body ?? {});
-  const scopes = req.apiKey.scopes;
-  const missing = [];
-  if (payload.projects?.length && !scopes.includes('projects:write')) missing.push('projects:write');
-  if (payload.tasks?.length && !scopes.includes('tasks:write')) missing.push('tasks:write');
-  if (payload.notes?.length && !scopes.includes('notes:write')) missing.push('notes:write');
-  if (missing.length) {
-    throw new AppError(403, 'insufficient_scope', t('api.scopesRequired', { scopes: missing.join(', ') }), { required: missing });
-  }
-  if (payload.includeSnapshot && !scopes.some((scope) => READ_SCOPES.includes(scope))) {
-    throw new AppError(403, 'insufficient_scope', t('api.snapshotReadScope'), {
-      requiredAny: READ_SCOPES,
-    });
-  }
-  const data = applySync(payload, contextFrom(req));
-  if (payload.includeSnapshot) data.snapshot = buildSnapshot(scopes);
+  const data = runSyncRequest(payload, req.apiKey.scopes, contextFrom(req));
   res.json({ data });
 });
 

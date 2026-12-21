@@ -57,10 +57,11 @@ export function recordActivity({
   summary,
   before = null,
   after = null,
+  meta = null,
   undoable = true,
 }) {
   try {
-    insertActivity.run(
+    const result = insertActivity.run(
       new Date().toISOString(),
       projectId,
       actor.type || 'system',
@@ -73,7 +74,7 @@ export function recordActivity({
       clipLabel(entityLabel, 120),
       action,
       clipLabel(summary, 400),
-      JSON.stringify({ before, after }),
+      JSON.stringify(meta ? { before, after, meta } : { before, after }),
       undoable ? 1 : 0,
     );
     insertsSincePrune += 1;
@@ -81,8 +82,10 @@ export function recordActivity({
       insertsSincePrune = 0;
       pruneActivity.run(config.activityMaxRows);
     }
+    return Number(result.lastInsertRowid);
   } catch (error) {
     console.error('[activité] écriture impossible :', error.message);
+    return null;
   }
 }
 
@@ -95,8 +98,13 @@ function parseData(raw) {
   }
 }
 
+const DEFAULT_SYSTEM_NAMES = new Set(['Système', 'System']);
+
 function mapActivity(row) {
   const parsed = parseData(row.data);
+  const systemName = row.actor_name && !DEFAULT_SYSTEM_NAMES.has(row.actor_name)
+    ? row.actor_name
+    : t('activity.system');
   return {
     id: row.id,
     createdAt: row.created_at,
@@ -104,7 +112,7 @@ function mapActivity(row) {
     actor: {
       type: row.actor_type,
       name: row.actor_type === 'system'
-        ? t('activity.system')
+        ? systemName
         : localizeUserDisplayName(row.actor_name, row.actor_type),
       email: row.actor_email,
       keyPrefix: row.actor_key_prefix,
@@ -118,6 +126,7 @@ function mapActivity(row) {
       action: row.action,
       before: parsed.before,
       after: parsed.after,
+      meta: parsed.meta,
       fallback: row.summary,
     }),
     undoable: Boolean(row.undoable) && !row.undone_at,

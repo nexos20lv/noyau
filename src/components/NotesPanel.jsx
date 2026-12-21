@@ -4,6 +4,7 @@ import {
   Link2,
   Pencil,
   Plus,
+  Share2,
   Trash2,
 } from 'lucide-react';
 import { api, describeError, isAuthError } from '../lib/api.js';
@@ -16,6 +17,7 @@ import {
 } from '../lib/format.js';
 import { useI18n } from '../lib/i18n.jsx';
 import { CopyButton, FormError, Markdown, Modal } from './ui.jsx';
+import ShareModal from './ShareModal.jsx';
 
 function copyPayload(note) {
   if (note.kind === 'LINK') return note.url || note.body;
@@ -254,6 +256,7 @@ export default function NotesPanel({ project, notes, onChanged, onAuthLost, focu
   const kindMeta = getNoteKindMeta(t);
   const [filter, setFilter] = useState('ALL');
   const [editor, setEditor] = useState(null); // null | { note: null | object }
+  const [sharingNote, setSharingNote] = useState(null);
   const [highlightId, setHighlightId] = useState(null);
 
   const counts = {};
@@ -385,6 +388,10 @@ export default function NotesPanel({ project, notes, onChanged, onAuthLost, focu
                       <Pencil size={13} aria-hidden="true" />
                       <span>{t('common.edit')}</span>
                     </button>
+                    <button type="button" className="btn btn-ghost btn-sm" onClick={() => setSharingNote(note)}>
+                      <Share2 size={13} aria-hidden="true" />
+                      <span>{t('share.shareButton')}</span>
+                    </button>
                   </div>
                   <span className="note-card-date">{t('notes.updatedAt', { date: formatDate(note.updatedAt, lang) })}</span>
                 </footer>
@@ -400,6 +407,16 @@ export default function NotesPanel({ project, notes, onChanged, onAuthLost, focu
           projectId={project.id}
           onClose={() => setEditor(null)}
           onChanged={onChanged}
+          onAuthLost={onAuthLost}
+        />
+      )}
+      {sharingNote && (
+        <ShareModal
+          kind="note"
+          targetId={sharingNote.id}
+          projectId={project.id}
+          targetLabel={sharingNote.title}
+          onClose={() => setSharingNote(null)}
           onAuthLost={onAuthLost}
         />
       )}

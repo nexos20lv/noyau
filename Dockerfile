@@ -45,6 +45,7 @@ COPY server ./server
 COPY scripts ./scripts
 COPY bin ./bin
 COPY cli ./cli
+COPY shared ./shared
 
 RUN mkdir -p /data && chown -R node:node /data
 USER node

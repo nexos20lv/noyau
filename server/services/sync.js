@@ -202,3 +202,23 @@ export const applySync = db.transaction((payload, context = {}) => {
     },
   };
 });
+
+/** Validate scopes for a sync payload, apply it, and optionally append the snapshot. */
+export function runSyncRequest(payload, scopes, context = {}) {
+  const granted = Array.isArray(scopes) ? scopes : [];
+  const missing = [];
+  if (payload.projects?.length && !granted.includes('projects:write')) missing.push('projects:write');
+  if (payload.tasks?.length && !granted.includes('tasks:write')) missing.push('tasks:write');
+  if (payload.notes?.length && !granted.includes('notes:write')) missing.push('notes:write');
+  if (missing.length) {
+    throw new AppError(403, 'insufficient_scope', t('api.scopesRequired', { scopes: missing.join(', ') }), { required: missing });
+  }
+  if (payload.includeSnapshot && !granted.some((scope) => READ_SCOPES.includes(scope))) {
+    throw new AppError(403, 'insufficient_scope', t('api.snapshotReadScope'), {
+      requiredAny: READ_SCOPES,
+    });
+  }
+  const data = applySync(payload, context);
+  if (payload.includeSnapshot) data.snapshot = buildSnapshot(granted);
+  return data;
+}

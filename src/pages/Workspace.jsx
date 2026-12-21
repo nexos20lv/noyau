@@ -6,6 +6,7 @@ import {
   ExternalLink,
   Pencil,
   RotateCcw,
+  Share2,
 } from 'lucide-react';
 import { api, describeError, isAuthError } from '../lib/api.js';
 import {
@@ -19,6 +20,8 @@ import { useI18n } from '../lib/i18n.jsx';
 import ProjectFormModal from '../components/ProjectFormModal.jsx';
 import TaskBoard from '../components/TaskBoard.jsx';
 import NotesPanel from '../components/NotesPanel.jsx';
+import RepoPanel from '../components/RepoPanel.jsx';
+import ShareModal from '../components/ShareModal.jsx';
 import ActivityPanel from '../components/ActivityPanel.jsx';
 import { ProgressBar, StatusTag } from '../components/ui.jsx';
 import { useToast } from '../components/Toast.jsx';
@@ -33,12 +36,19 @@ export default function Workspace({ refreshBootstrap, onAuthLost, user, liveRevi
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [editOpen, setEditOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [dataRevision, setDataRevision] = useState(0);
   const { push } = useToast();
 
   const rawTab = searchParams.get('tab');
-  const tab = rawTab === 'notes' ? 'notes' : rawTab === 'activity' ? 'activity' : 'tasks';
+  const tab = rawTab === 'notes'
+    ? 'notes'
+    : rawTab === 'repo'
+      ? 'repo'
+      : rawTab === 'activity'
+        ? 'activity'
+        : 'tasks';
   const focusId = Number(searchParams.get('focus')) || null;
 
   const load = useCallback(async (signal) => {
@@ -228,6 +238,10 @@ export default function Workspace({ refreshBootstrap, onAuthLost, user, liveRevi
               <Pencil size={14} aria-hidden="true" />
               <span>{t('common.edit')}</span>
             </button>
+            <button type="button" className="btn btn-ghost" onClick={() => setShareOpen(true)}>
+              <Share2 size={14} aria-hidden="true" />
+              <span>{t('share.shareButton')}</span>
+            </button>
             <button type="button" className="btn btn-ghost" onClick={toggleArchive} disabled={archiving}>
               {archived ? <RotateCcw size={14} aria-hidden="true" /> : <Archive size={14} aria-hidden="true" />}
               <span>{archiving ? t('workspace.saving') : archived ? t('workspace.restore') : t('workspace.archive')}</span>
@@ -319,11 +333,22 @@ export default function Workspace({ refreshBootstrap, onAuthLost, user, liveRevi
         <button
           type="button"
           role="tab"
+          aria-selected={tab === 'repo'}
+          className={`workspace-tab ${tab === 'repo' ? 'is-active' : ''}`}
+          onClick={() => setTab('repo')}
+        >
+          <span className="workspace-tab-idx">03</span>
+          <span>{t('workspace.tabRepo')}</span>
+          {project.repoUrl && <span className="workspace-tab-count">↗</span>}
+        </button>
+        <button
+          type="button"
+          role="tab"
           aria-selected={tab === 'activity'}
           className={`workspace-tab ${tab === 'activity' ? 'is-active' : ''}`}
           onClick={() => setTab('activity')}
         >
-          <span className="workspace-tab-idx">03</span>
+          <span className="workspace-tab-idx">04</span>
           <span>{t('workspace.tabActivity')}</span>
         </button>
         <span className="workspace-tabs-note mono">{t('workspace.updatedAt', { time: relativeTime(project.updatedAt, lang).toUpperCase() })}</span>
@@ -349,6 +374,15 @@ export default function Workspace({ refreshBootstrap, onAuthLost, user, liveRevi
           focusId={focusId}
         />
       )}
+      {tab === 'repo' && (
+        <RepoPanel
+          key="repo"
+          project={project}
+          onChanged={handleChanged}
+          onEdit={() => setEditOpen(true)}
+          onAuthLost={onAuthLost}
+        />
+      )}
       {tab === 'activity' && (
         <ActivityPanel
           key="activity"
@@ -356,6 +390,17 @@ export default function Workspace({ refreshBootstrap, onAuthLost, user, liveRevi
           user={user}
           refreshKey={dataRevision}
           onChanged={handleChanged}
+          onAuthLost={onAuthLost}
+        />
+      )}
+
+      {shareOpen && (
+        <ShareModal
+          kind="project"
+          targetId={project.id}
+          projectId={project.id}
+          targetLabel={project.name}
+          onClose={() => setShareOpen(false)}
           onAuthLost={onAuthLost}
         />
       )}

@@ -19,6 +19,7 @@ const messages = {
 
     'labels.resource': 'Ressource',
     'labels.project': 'Projet',
+    'labels.share': 'Partage',
     'labels.task': 'Tâche',
     'labels.note': 'Note',
     'labels.action': 'Action',
@@ -129,7 +130,39 @@ const messages = {
     'undo.noteIdTaken': 'Une info utilise déjà cet identifiant.',
     'undo.unknownActionType': 'Type d’action inconnu.',
 
+    'repos.notConfigured': 'Aucun dépôt n’est associé à ce projet.',
+    'repos.unsupported': 'Dépôt non pris en charge : {url}. Utilisez une URL GitHub ou GitLab.',
+    'repos.notFound': 'Élément #{number} introuvable sur {provider}.',
+    'repos.repositoryNotFound': 'Dépôt introuvable ou inaccessible sur {provider}.',
+    'repos.fetchFailed': 'Impossible de lire {provider} (HTTP {status}).',
+    'repos.unreachable': 'Impossible de contacter {provider}.',
+    'repos.invalidItem': 'Type d’élément incompatible avec {provider}.',
+    'repos.providerGithub': 'GitHub',
+    'repos.providerGitlab': 'GitLab',
+
+    'webhooks.notConfigured': 'Webhook non configuré : renseignez le secret {provider}.',
+    'webhooks.invalidSignature': 'Signature de webhook invalide.',
+    'webhooks.invalidPayload': 'Charge utile de webhook invalide.',
+
+    'shares.notFound': 'Lien de partage introuvable.',
+    'shares.expired': 'Ce lien de partage a expiré.',
+
+    'reminders.notConfigured': 'Aucun canal de rappel n’est configuré. Renseignez au moins un canal (e-mail, ntfy, Discord ou webhook).',
+    'reminders.recipients': '{count} destinataire(s)',
+    'reminders.title': 'NOYAU — Échéances du jour',
+    'reminders.intro': 'Résumé du {date} : {overdue} tâche(s) en retard, {today} pour aujourd’hui.',
+    'reminders.overdueSection': 'En retard',
+    'reminders.todaySection': 'Aujourd’hui',
+    'reminders.taskLine': '- {title} (/{project}, {priority}, échéance {date}) — {url}',
+    'reminders.priorityHigh': 'priorité haute',
+    'reminders.priorityMedium': 'priorité moyenne',
+    'reminders.priorityLow': 'priorité basse',
+
     'activity.system': 'Système',
+    'activity.githubPrOpened': 'Pull request #{number} « {title} » ouverte sur GitHub',
+    'activity.githubPrMerged': 'Pull request #{number} « {title} » fusionnée sur GitHub',
+    'activity.gitlabMrOpened': 'Merge request !{number} « {title} » ouverte sur GitLab',
+    'activity.gitlabMrMerged': 'Merge request !{number} « {title} » fusionnée sur GitLab',
     'activity.projectCreated': 'Projet « {name} » créé',
     'activity.projectArchived': 'Projet « {name} » archivé',
     'activity.projectRestored': 'Projet « {name} » restauré',
@@ -160,6 +193,7 @@ const messages = {
 
     'labels.resource': 'Resource',
     'labels.project': 'Project',
+    'labels.share': 'Share',
     'labels.task': 'Task',
     'labels.note': 'Note',
     'labels.action': 'Action',
@@ -270,7 +304,39 @@ const messages = {
     'undo.noteIdTaken': 'A note already uses this identifier.',
     'undo.unknownActionType': 'Unknown action type.',
 
+    'repos.notConfigured': 'No repository is linked to this project.',
+    'repos.unsupported': 'Unsupported repository: {url}. Use a GitHub or GitLab URL.',
+    'repos.notFound': 'Item #{number} not found on {provider}.',
+    'repos.repositoryNotFound': 'Repository not found or inaccessible on {provider}.',
+    'repos.fetchFailed': 'Could not read {provider} (HTTP {status}).',
+    'repos.unreachable': 'Could not reach {provider}.',
+    'repos.invalidItem': 'Item type not supported by {provider}.',
+    'repos.providerGithub': 'GitHub',
+    'repos.providerGitlab': 'GitLab',
+
+    'webhooks.notConfigured': 'Webhook not configured: set the {provider} secret.',
+    'webhooks.invalidSignature': 'Invalid webhook signature.',
+    'webhooks.invalidPayload': 'Invalid webhook payload.',
+
+    'shares.notFound': 'Share link not found.',
+    'shares.expired': 'This share link has expired.',
+
+    'reminders.notConfigured': 'No reminder channel is configured. Set at least one channel (email, ntfy, Discord or webhook).',
+    'reminders.recipients': '{count} recipient(s)',
+    'reminders.title': 'NOYAU — Tasks due today',
+    'reminders.intro': 'Summary for {date}: {overdue} overdue task(s), {today} due today.',
+    'reminders.overdueSection': 'Overdue',
+    'reminders.todaySection': 'Today',
+    'reminders.taskLine': '- {title} (/{project}, {priority}, due {date}) — {url}',
+    'reminders.priorityHigh': 'high priority',
+    'reminders.priorityMedium': 'medium priority',
+    'reminders.priorityLow': 'low priority',
+
     'activity.system': 'System',
+    'activity.githubPrOpened': 'Pull request #{number} “{title}” opened on GitHub',
+    'activity.githubPrMerged': 'Pull request #{number} “{title}” merged on GitHub',
+    'activity.gitlabMrOpened': 'Merge request !{number} “{title}” opened on GitLab',
+    'activity.gitlabMrMerged': 'Merge request !{number} “{title}” merged on GitLab',
     'activity.projectCreated': 'Project “{name}” created',
     'activity.projectArchived': 'Project “{name}” archived',
     'activity.projectRestored': 'Project “{name}” restored',
@@ -387,10 +453,24 @@ function changedFields(before, after, keys) {
  * Recompute an activity summary from its structured snapshots in the current
  * language. Falls back to the stored summary for legacy or incomplete rows.
  */
-export function localizeActivitySummary({ entityType, action, before, after, fallback = '' }, lang = getLanguage()) {
+export function localizeActivitySummary({ entityType, action, before, after, meta = null, fallback = '' }, lang = getLanguage()) {
   const labels = FIELD_LABELS[lang] || FIELD_LABELS[DEFAULT_LANGUAGE];
   const statusKey = { TODO: 'activity.statusTodo', IN_PROGRESS: 'activity.statusInProgress', DONE: 'activity.statusDone' };
   const statusLabel = (status) => (statusKey[status] ? translate(lang, statusKey[status]) : String(status ?? ''));
+
+  if (meta?.repoEvent) {
+    const repoEvent = meta.repoEvent;
+    let key;
+    if (repoEvent.provider === 'github') {
+      key = repoEvent.event === 'merged' ? 'activity.githubPrMerged' : 'activity.githubPrOpened';
+    } else {
+      key = repoEvent.event === 'merged' ? 'activity.gitlabMrMerged' : 'activity.gitlabMrOpened';
+    }
+    return translate(lang, key, {
+      number: repoEvent.number ?? '',
+      title: clipText(repoEvent.title),
+    });
+  }
 
   if (entityType === 'project' && (before || after)) {
     const name = clipText(after?.name ?? before?.name);

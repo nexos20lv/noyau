@@ -92,7 +92,9 @@ Personal developer dashboard: several projects, a three-column task board with d
 | Typography | `@fontsource-variable/archivo`, `@fontsource-variable/jetbrains-mono` | Fonts bundled locally, no CDN request. |
 | Icons | `lucide-react` | Local SVG icons, no decorative emojis. |
 | Real time | Native **SSE** (`EventSource`) | Live updates without a dependency or WebSocket; the UI silently reloads bootstrap, project and activity data. |
-| CLI & MCP | **Native Node.js** (fetch, readline) | No extra dependency; MCP JSON-RPC 2.0 over stdio, same keys and scopes as the REST API. |
+| CLI & MCP | **Native Node.js** (fetch, readline, http/https) | No extra dependency; MCP JSON-RPC 2.0 over stdio and remote HTTP (`POST /api/mcp`), same keys, scopes and rate limit as the REST API. |
+| Reminders & webhooks | `setInterval` scheduler + native SMTP client (`node:net`/`node:tls`) | Daily summary without dependency: email, ntfy, Discord or signed webhook, with database deduplication. |
+| Repositories & shares | GitHub/GitLab APIs + HMAC-SHA256 | Read issues/PRs/MRs, create tasks, signed webhooks; expiring and revocable read-only share links (token hashed at rest). |
 | Tests | Native **node:test** | No test framework to install; tests launch real server processes on free ports and temporary databases. |
 
 No ORM, no server bundler, no TypeScript on the server: the code stays readable and direct (`server/`, `src/`).
@@ -115,8 +117,11 @@ No ORM, no server bundler, no TypeScript on the server: the code stays readable 
 │   ├── errors.js             # AppError and JSON error envelope
 │   ├── routes/
 │   │   ├── auth.js           # /api/auth: Google OAuth, session, config, local dev login
-│   │   ├── app.js            # /api/app: UI internal API (session + CSRF), SSE, export/import, activity
-│   │   └── v1.js             # /api/v1: agent REST API (Bearer + scopes)
+│   │   ├── app.js            # /api/app: UI internal API (session + CSRF), SSE, export/import, activity, repo, shares, reminders
+│   │   ├── v1.js             # /api/v1: agent REST API (Bearer + scopes)
+│   │   ├── mcp.js            # /api/mcp: remote MCP JSON-RPC 2.0 over HTTP (Bearer + scopes)
+│   │   ├── share.js          # /api/share/:token: public read-only view
+│   │   └── webhooks.js       # /api/webhooks/github and /gitlab: signed webhooks
 │   └── services/
 │       ├── projects.js       # Projects, unique slugs, counters
 │       ├── tasks.js          # Tasks, per-column positions, completed_at, due_date, agenda
@@ -128,18 +133,24 @@ No ORM, no server bundler, no TypeScript on the server: the code stays readable 
 │       ├── transfer.js       # Atomic JSON export / import
 │       ├── undo.js           # Activity undo with conflict detection
 │       ├── search.js         # Global search across projects/tasks/notes
-│       └── sync.js           # Snapshot and atomic /sync batch
+│       ├── sync.js           # Snapshot and atomic /sync batch
+│       ├── shares.js         # HMAC-signed, hashed, expiring and revocable links
+│       ├── repos.js          # GitHub/GitLab: issues, PR/MR, task creation, webhook activity
+│       ├── reminders.js      # Daily summary: native SMTP, ntfy, Discord, webhook, scheduler
+│       └── mcp.js            # In-memory service client for HTTP MCP (same scopes as v1)
 ├── bin/noyau.js              # Executable entry point for the "noyau" CLI
 ├── cli/
 │   ├── index.js              # CLI commands (status, projects, tasks, today, activity, ...)
 │   ├── client.js             # HTTP client for /api/v1 (NOYAU_URL, NOYAU_API_KEY)
-│   └── mcp.js                # stdio MCP server (JSON-RPC 2.0, 17 tools)
+│   └── mcp.js                # stdio MCP wrapper (JSON-RPC 2.0, 17 tools)
+├── shared/
+│   └── mcp.js                # MCP tools and JSON-RPC handler shared by stdio/HTTP
 ├── src/
 │   ├── main.jsx / App.jsx    # Bootstrap, auth, SPA routes, SSE EventSource
 │   ├── styles.css            # Full design system (tokens, grid, responsive)
 │   ├── lib/                  # api.js (fetch + CSRF, blob export), format.js (labels, dates, due dates)
-│   ├── components/           # Shell, TaskBoard, NotesPanel, ActivityPanel, ImportModal, modals...
-│   └── pages/                # Overview (Today, export/import), Workspace (3 tabs), ApiAccess
+│   ├── components/           # Shell, TaskBoard, NotesPanel, RepoPanel, ShareModal, ReminderModal, modals...
+│   └── pages/                # Overview (Today, reminders, export/import), Workspace (4 tabs), ApiAccess, SharedView
 ├── public/favicon.svg
 ├── docs/screenshots/         # Screenshots used by this README
 ├── .github/workflows/
@@ -152,6 +163,7 @@ No ORM, no server bundler, no TypeScript on the server: the code stays readable 
 ├── tests/api.test.js         # Backend suite (auth, CRUD, keys, scopes, sync, CORS, audit, SIGTERM...)
 ├── tests/features.test.js    # Due dates, agenda, activity/undo, export/import, SSE
 ├── tests/cli.test.js         # "noyau" CLI and stdio MCP server
+├── tests/advanced.test.js    # HTTP MCP, shares, GitHub/GitLab, reminders (fake SMTP and HTTP channels)
 ├── tests/helpers.js          # Isolated test server, HTTP calls, local login
 ├── data/                     # Generated: noyau.sqlite (+ -wal/-shm). Git-ignored.
 ├── dist/                     # Generated by npm run build. Git-ignored.
@@ -244,7 +256,33 @@ The server loads `.env` if present (variables already set in the process environ
 | `API_CORS_ORIGINS` | empty | Comma-separated browser origins allowed for `/api/v1` (e.g. `https://agents.example.com`). Empty = no browser CORS; server/`curl` calls are not affected. |
 | `DEV_LOGIN_EMAIL` | empty | **Development only.** Allows `POST /api/auth/dev` for this address, which must also be in `ALLOWED_EMAILS`. Ignored when `NODE_ENV=production`. |
 
-> Never commit `.env`. On Pterodactyl, enter secrets in the server startup variables rather than in a file, or protect the `.env` file.
+Reminder variables:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `REMINDERS_ENABLED` | `false` | Enables the daily scheduler (checked every minute, deduplicated in the database). |
+| `REMINDER_HOUR` | `8` | Local send hour (0–23). |
+| `REMINDER_TIMEZONE` | `UTC` | IANA time zone (e.g. `Europe/Paris`). |
+| `REMINDER_LANGUAGE` | `fr` | Language of the sent summary: `fr` or `en`. |
+| `REMINDER_EMAIL_TO` | empty | Comma-separated email recipients (with `SMTP_HOST`). |
+| `SMTP_HOST` / `SMTP_PORT` / `SMTP_SECURE` | empty / `587` / `false` | SMTP server; `SMTP_SECURE=true` for implicit TLS (465), otherwise STARTTLS when advertised. |
+| `SMTP_USER` / `SMTP_PASS` / `SMTP_FROM` | empty | Authentication and sender. |
+| `NTFY_URL` / `NTFY_TOPIC` / `NTFY_TOKEN` | `https://ntfy.sh` / empty / empty | ntfy channel (topic and optional token). |
+| `DISCORD_WEBHOOK_URL` | empty | Discord webhook (mentions disabled). |
+| `REMINDER_WEBHOOK_URL` / `REMINDER_WEBHOOK_SECRET` | empty | JSON POST of the summary; header `X-Noyau-Signature: sha256=…` when the secret is set. |
+
+GitHub / GitLab variables:
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `GITHUB_TOKEN` | empty | Optional token (private repositories, higher API rate limit). |
+| `GITHUB_API_URL` | `https://api.github.com` | GitHub or GitHub Enterprise API. |
+| `GITHUB_WEBHOOK_SECRET` | empty | `X-Hub-Signature-256` verification secret; without it, `/api/webhooks/github` returns `503`. |
+| `GITLAB_TOKEN` | empty | Optional token (`PRIVATE-TOKEN`). |
+| `GITLAB_URL` | `https://gitlab.com` | GitLab base URL (SaaS or self-hosted). |
+| `GITLAB_WEBHOOK_SECRET` | empty | `X-Gitlab-Token` secret; without it, `/api/webhooks/gitlab` returns `503`. |
+
+> Share links need no dedicated variable: the HMAC key is generated and kept in SQLite (`settings`), and URLs use `APP_URL`. Never commit `.env`. On Pterodactyl, enter secrets in the server startup variables rather than in a file, or protect the `.env` file.
 
 ---
 
@@ -331,15 +369,19 @@ How it works in `server/routes/auth.js`:
 
 | UI route | Content |
 | --- | --- |
-| `/` | Overview: counters (to do, in progress, done, active keys), **Aujourd’hui** (Today) section (open tasks overdue or due today, clickable), active/archived projects, recent API activity, project creation, **Exporter** / **Importer** (export/import) JSON buttons. |
-| `/projects/:id` | Project page: edit, archive/restore, markers (port, local URL, repo, stack, progress), **Tableau des tâches** (task board) tab (`TODO`, `IN_PROGRESS`, `DONE`, P1/P2/P3 priorities, `YYYY-MM-DD` due date, drag-and-drop or arrows, edit/delete), **Infos & notes** tab (types Contexte, Commande, Lien, Port, Note; sanitized Markdown; one-click copy; filters) and **Activité** (activity) tab (project history, actor "Vous" or agent key, summary, **Annuler** (undo) button with confirmation). |
-| `/api-access` | API keys (creation, secret shown once, scopes, expiry, revocation), endpoint reference (including activity and `dueDate`), `curl` examples (list, create, move, sync), copy-ready system prompt for an AI, **Serveur MCP & CLI** (MCP server & CLI) panel (client configuration and examples), audit log. |
+| `/` | Overview: counters (to do, in progress, done, active keys), **Aujourd’hui** (Today) section (open tasks overdue or due today, clickable) with a **Rappels** (reminders) button (scheduler state, channels, manual send, history), active/archived projects, recent API activity, project creation, **Exporter** / **Importer** (export/import) JSON buttons. |
+| `/projects/:id` | Project page: edit, **Partager** (share read-only link), archive/restore, markers (port, local URL, repo, stack, progress), **Tableau des tâches** (task board) tab (`TODO`, `IN_PROGRESS`, `DONE`, P1/P2/P3 priorities, `YYYY-MM-DD` due date, drag-and-drop or arrows, edit/delete), **Infos & notes** tab (types Contexte, Commande, Lien, Port, Note; sanitized Markdown; one-click copy; filters; per-note sharing), **Dépôt** (repository) tab (open GitHub/GitLab issues and pull/merge requests, task creation from an issue, webhook URLs) and **Activité** (activity) tab (project history, actor "Vous", agent key, GitHub or GitLab, summary, **Annuler** (undo) button with confirmation). |
+| `/api-access` | API keys (creation, secret shown once, scopes, expiry, revocation), endpoint reference (including activity and `dueDate`), `curl` examples (list, create, move, sync), copy-ready system prompt for an AI, **Serveur MCP & CLI** (stdio) and **Serveur MCP en HTTP** (HTTP MCP server: endpoint, client configuration, `curl` example) panels, audit log. |
+| `/share/:token` | Public page outside any session: read-only board or note with language switch, expiry and "Partagé depuis NOYAU" mention; no internal data (board notes, local URL, port, activity). |
 
 - **Live updates**: the UI listens to `GET /api/app/events` (SSE). Any 2xx mutation on `/api/app` or `/api/v1` triggers a silent reload of the overview, the open project and the Activity tab, without reloading the page. `EventSource` reconnects automatically.
 - **Due dates**: cards show an `En retard` (overdue), `Aujourd’hui` (today) badge or the date; the Today view and badges use the browser local date. A done task no longer appears in the agenda.
 - **Undo**: the Activity tab can undo a create, update, move or delete. Undo checks that the current state still matches the state right after the action; on conflict it is refused (`409 activity_conflict`) and the entry can be refreshed. An already undone entry stays visible with an `ANNULÉE` (undone) marker.
 - Shortcuts: **`/`** opens global search (projects, tasks, notes) unless you are in a field or modal; **`Esc`** closes search, modals and quick forms.
 - Search leads directly to a targeted task or note (`?tab=tasks&focus=<id>` or `?tab=notes&focus=<id>`).
+- **Sharing**: the **Partager** button on a project or note creates an HMAC-SHA256 signed link valid for 1 to 90 days. The clear token is shown only at creation; only its hash is stored. Active links are listed and revocable in the modal, then rejected (`404`) after revocation or tampering, and `410 share_expired` after expiry.
+- **Repository**: the **Dépôt** tab reads open issues and PRs/MRs through the GitHub or GitLab API (optional token). The **Créer une tâche** button on an issue adds a task to the project with the issue link and body, without duplicating an existing open task for the same issue. GitHub/GitLab webhooks add a non-undoable activity when a PR/MR is opened or merged.
+- **Reminders**: the **Rappels** modal shows scheduler state, configured channels, a **Envoyer maintenant** (send now) button and recent runs. The daily summary lists open overdue or due-today tasks with a direct link to each task.
 - Responsive UI: sidebar as a drawer on mobile, key and audit tables stacked as cards, `prefers-reduced-motion` support.
 
 ---
@@ -557,6 +599,22 @@ Response:
 
 > The **API & agents** panel in the interface provides the same reference, copy-ready `curl` examples and a complete **system prompt** to give your agent (loop `GET /sync` → `POST /sync`, rules, error handling).
 
+### Additional endpoints (outside `/api/v1`)
+
+| Method | Route | Auth | Description |
+| --- | --- | --- | --- |
+| `POST` | `/api/mcp` | `Authorization: Bearer nyu_...` | Remote MCP JSON-RPC 2.0 (stateless Streamable HTTP), same 17 tools and scopes as stdio MCP. Notifications → `202` with no body; `GET`/`DELETE` → `405`. |
+| `GET` | `/api/app/projects/:id/repo` | Session + CSRF | Repository overview: provider, open issues, open pull/merge requests. |
+| `POST` | `/api/app/projects/:id/repo/tasks` | Session + CSRF | Create a task from an issue: `{ "kind": "issue", "number": 12 }` (`pr`/`mr` accepted per provider). |
+| `POST` | `/api/webhooks/github` | HMAC `X-Hub-Signature-256` | `pull_request` event (`opened`, or `closed` with `merged: true`) → activity on the linked project; deliveries deduplicated by `X-GitHub-Delivery`. |
+| `POST` | `/api/webhooks/gitlab` | `X-Gitlab-Token` | `merge_request` event (`open`, `merge`) → activity on the linked project; deliveries deduplicated by UUID. |
+| `GET` | `/api/app/reminders` | Session + CSRF | Scheduler state, configured channels, next run and last 10 runs. |
+| `POST` | `/api/app/reminders/run` | Session + CSRF | Send the summary immediately (even when the scheduler is disabled); `400 reminders_not_configured` without any channel. |
+| `POST` | `/api/app/shares` | Session + CSRF | Create a link: `{ "kind": "project|note", "targetId": 1, "expiresInDays": 7, "label"?: "…" }`; returns the clear URL once. |
+| `GET` | `/api/app/projects/:id/shares` | Session + CSRF | List the project links (including per-note links), without tokens. |
+| `DELETE` | `/api/app/shares/:id` | Session + CSRF | Immediately revoke a link. |
+| `GET` | `/api/share/:token` | public (rate limited) | Read-only board or note; `404` when invalid/revoked, `410 share_expired` when expired; `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`. |
+
 ### HTTP and error codes
 
 | HTTP | Main codes | When |
@@ -587,7 +645,7 @@ npm test
 
 The GitHub Actions CI (`.github/workflows/ci.yml`) runs `npm ci`, `npm run build` and `npm test` on Node.js 22 on every push and pull request. The Docker workflow (`.github/workflows/docker.yml`) builds the image, runs a container smoke test (health, UI, local sign-in, `/data` volume, non-root user) and publishes the image to GHCR (section 10).
 
-The three suites (`tests/api.test.js`, `tests/features.test.js`, `tests/cli.test.js`) use `tests/helpers.js`: the server runs in isolated child processes (free ports, temporary `DATA_DIR` removed afterwards). They verify in particular:
+The four suites (`tests/api.test.js`, `tests/features.test.js`, `tests/cli.test.js`, `tests/advanced.test.js`) use `tests/helpers.js`: the server runs in isolated child processes (free ports, temporary `DATA_DIR` removed afterwards). They verify in particular:
 
 - health, allowlist, session/CSRF, rejection without cookie, production mode (local sign-in disabled, 404), `Secure` cookies, HSTS;
 - project/task/note CRUD through the UI API, positions and `completedAt`, strict validation, search;
@@ -601,7 +659,11 @@ The three suites (`tests/api.test.js`, `tests/features.test.js`, `tests/cli.test
 - activity: user/agent actors, permissions (write-only refused), undo of creates, updates, moves, deletes and `409` conflicts;
 - JSON export/import: format, strict validation, atomic replacement, API keys and audit preserved, activity history cleared;
 - SSE: authentication, broadcast of UI and API mutations, clean stream shutdown;
-- `noyau` CLI and stdio MCP: main commands, `--json`, exit codes, `initialize`, `tools/list`, `tools/call`, JSON-RPC errors and `isError`.
+- `noyau` CLI and stdio MCP: main commands, `--json`, exit codes, `initialize`, `tools/list`, `tools/call`, JSON-RPC errors and `isError`;
+- remote HTTP MCP: Bearer, `405` on GET/DELETE, `202` for notifications, 17 tools, read/write scopes, sync, JSON-RPC errors and rate limit quota shared with `/api/v1`;
+- shares: board/note creation, public access without session, no data leak (notes, local URL, port), token tampering, revocation, expiry (`410`) and anti-indexing headers;
+- mock GitHub/GitLab: reading issues/PRs/MRs, duplicate-free task creation, repository errors, signed webhooks (GitHub HMAC, GitLab token), deduplication, localized FR/EN non-undoable activity;
+- reminders: fake SMTP server, ntfy, Discord and signed webhook channels, direct task links, daily deduplication, missing configuration (`400`).
 
 ### Backup and restore
 
@@ -628,7 +690,7 @@ The application is published as a ready-to-use Docker image:
 - **GitHub Container Registry**: `ghcr.io/nexos20lv/noyau:latest`;
 - **Docker Hub**: `docker.io/nexos20/noyau:latest` (also `nexos20/noyau:latest`).
 
-Both registries receive the same multi-architecture image for `linux/amd64` and `linux/arm64`, with the same tags (`latest`, `main`, `sha-…`, and release tags such as `1.2`, `1.2.0`).
+Both registries receive the same multi-architecture image for `linux/amd64` and `linux/arm64`, with the same tags (`latest`, `main`, `sha-…`, and release tags such as `1.3`, `1.3.0`).
 
 The image is built in two stages: Vite compiles the interface, then development dependencies are removed. The final container:
 
@@ -1030,7 +1092,7 @@ Example configuration (Claude Desktop, Cursor or another stdio MCP client):
 ```
 
 - Use a dedicated key with only the needed scopes; `noyau_list_activity` requires at least one `*:read` scope.
-- The transport is **stdio only** (local process launched by the MCP client); for a remote HTTP MCP connector, use an MCP bridge/proxy of your choice.
+- The same tool handler is exposed over **remote HTTP** at `POST /api/mcp` (see 14.4): no local bridge is needed for Claude, ChatGPT or an HTTP MCP connector.
 - Undoing an activity action is available only in the interface (session + CSRF); the v1 API and MCP expose history as read-only.
 
 ### 14.3 JSON export / import, activity and real time
@@ -1050,7 +1112,27 @@ Example configuration (Claude Desktop, Cursor or another stdio MCP client):
 - **Activity**: every create, update, move or delete through the interface or the API is recorded in `activity_log` (actor `user`, `agent` or `system`, readable summary, before/after snapshot, 5,000-row retention). A project's **Activité** (activity) tab lists the history and allows undoing an action after confirmation.
   - Undo compares the current state with the state after the action: if the resource changed in the meantime, response `409 activity_conflict`; if the action is already undone, `409 activity_already_undone`. Deletions are recreated with the same ID.
   - `GET /api/v1/projects/:ref/activity?limit=50` exposes the same read-only history to agents (at least one `*:read` scope).
-- **Real time**: the UI opens `GET /api/app/events` (SSE, session). Every 2xx mutation on `/api/app` or `/api/v1` broadcasts `{ "type": "change", "at", "method", "path" }`; the interface silently reloads bootstrap, project and activity data (180 ms debounce). `EventSource` reconnects automatically. Behind a reverse proxy, disable buffering on `/api/app/events` (Nginx: `proxy_buffering off;`). The stream closes cleanly when the server stops (`SIGTERM`/`SIGINT`).
+- **Real time**: the UI opens `GET /api/app/events` (SSE, session). Every 2xx mutation on `/api/app`, `/api/v1`, `/api/mcp` or webhooks broadcasts `{ "type": "change", "at": "2026-...", "method": "POST", "path": "..." }`; the interface silently reloads bootstrap, project and activity data (180 ms debounce). `EventSource` reconnects automatically. Behind a reverse proxy, disable buffering on `/api/app/events` (Nginx: `proxy_buffering off;`). The stream closes cleanly when the server stops (`SIGTERM`/`SIGINT`).
+
+### 14.4 Remote MCP, reminders, repositories and shares
+
+- **Remote HTTP MCP**: `POST https://your-domain/api/mcp` with `Authorization: Bearer nyu_...`, `Content-Type: application/json` and JSON-RPC 2.0. The server is stateless: `initialize`, `ping`, `tools/list`, `tools/call`; notifications (`notifications/initialized`, etc.) return `202` with no body; `GET`/`DELETE` return `405`. The 17 tools, argument schemas, scopes, validation and audit log are identical to `/api/v1` and stdio MCP; calls per key share the same rate limit. Generic client configuration:
+
+```json
+{
+  "mcpServers": {
+    "noyau-remote": {
+      "type": "http",
+      "url": "https://noyau.example.com/api/mcp",
+      "headers": { "Authorization": "Bearer nyu_..." }
+    }
+  }
+}
+```
+
+- **Reminders**: the internal scheduler checks every minute; from `REMINDER_HOUR` in `REMINDER_TIMEZONE`, it sends once per day (table `reminder_runs`) the summary of open overdue or due-today tasks, in `REMINDER_LANGUAGE`, with a link `${APP_URL}/projects/:id?tab=tasks&focus=:taskId` for each task. Channels can be enabled independently: email (SMTP + `REMINDER_EMAIL_TO`), ntfy, Discord and signed JSON webhook (`X-Noyau-Signature: sha256=...`). With no due task, nothing is sent; with no channel configured, `POST /api/app/reminders/run` returns `400 reminders_not_configured`.
+- **GitHub/GitLab repositories**: provider and path are derived from `repoUrl` (GitHub `owner/repo`, GitLab `group[/subgroup]/repo`, self-hosted host through `GITHUB_API_URL` / `GITLAB_URL`). Webhooks: `POST /api/webhooks/github` with `X-Hub-Signature-256` (`GITHUB_WEBHOOK_SECRET`, `pull_request` opened or merged events) and `POST /api/webhooks/gitlab` with `X-Gitlab-Token` (`GITLAB_WEBHOOK_SECRET`, `merge_request` `open`/`merge` events). Each delivery is deduplicated (`webhook_deliveries`) and adds a non-undoable system activity from "GitHub" or "GitLab", localized in FR/EN.
+- **Read-only shares**: `POST /api/app/shares` creates a token `random.HMAC-SHA256 signature` (key persisted in `settings`, token stored hashed) for a board (`kind: "project"`) or a note (`kind: "note"`). The public page `${APP_URL}/share/:token` (React route outside any session) calls `GET /api/share/:token`: dedicated rate limit, `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, minimal DTO (board: project + tasks without notes, local URL or port; note: note + project name). A revoked or tampered link returns `404`, an expired link returns `410 share_expired`. The clear token is shown only at creation; the modal lets you revoke active links.
 
 ---
 

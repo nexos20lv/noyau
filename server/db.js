@@ -117,6 +117,49 @@ CREATE TABLE IF NOT EXISTS activity_log (
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS idx_activity_project ON activity_log(project_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS shares (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  token_hash TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL CHECK (kind IN ('project', 'note')),
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  note_id INTEGER REFERENCES notes(id) ON DELETE CASCADE,
+  label TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  revoked_at TEXT,
+  last_viewed_at TEXT,
+  view_count INTEGER NOT NULL DEFAULT 0 CHECK (view_count >= 0),
+  CHECK ((kind = 'project' AND note_id IS NULL) OR (kind = 'note' AND note_id IS NOT NULL))
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_shares_project ON shares(project_id, id DESC);
+CREATE INDEX IF NOT EXISTS idx_shares_note ON shares(note_id);
+
+CREATE TABLE IF NOT EXISTS settings (
+  key TEXT PRIMARY KEY,
+  value TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS reminder_runs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  run_date TEXT NOT NULL,
+  sent_at TEXT NOT NULL,
+  trigger TEXT NOT NULL DEFAULT 'schedule',
+  status TEXT NOT NULL CHECK (status IN ('sent', 'skipped', 'partial', 'failed')),
+  channels TEXT NOT NULL DEFAULT '[]',
+  task_count INTEGER NOT NULL DEFAULT 0,
+  results TEXT NOT NULL DEFAULT '[]'
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_reminder_runs_date ON reminder_runs(run_date, id DESC);
+
+CREATE TABLE IF NOT EXISTS webhook_deliveries (
+  delivery_id TEXT PRIMARY KEY,
+  received_at TEXT NOT NULL
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_received ON webhook_deliveries(received_at);
 `;
 
 db.exec(SCHEMA);
@@ -128,7 +171,7 @@ if (!taskColumns.includes('due_date')) {
 }
 db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(due_date, status)');
 const schemaVersion = db.pragma('user_version', { simple: true });
-if (schemaVersion < 2) db.pragma('user_version = 2');
+if (schemaVersion < 3) db.pragma('user_version = 3');
 
 export function closeDatabase() {
   if (!db.open) return;

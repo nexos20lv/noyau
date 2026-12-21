@@ -28,6 +28,9 @@ import { actorFromRequest, listProjectActivity } from '../services/activity.js';
 import { undoActivity } from '../services/undo.js';
 import { buildExport, importData } from '../services/transfer.js';
 import { subscribeEvents } from '../services/events.js';
+import { createShare, listProjectShares, revokeShare } from '../services/shares.js';
+import { getRepoOverview, createTaskFromRepoItem } from '../services/repos.js';
+import { getReminderStatus, runReminders } from '../services/reminders.js';
 import {
   importSchema,
   keyCreateSchema,
@@ -35,7 +38,9 @@ import {
   noteUpdateSchema,
   projectCreateSchema,
   projectUpdateSchema,
+  repoTaskSchema,
   searchQuerySchema,
+  shareCreateSchema,
   taskCreateSchema,
   taskMoveSchema,
   taskUpdateSchema,
@@ -52,6 +57,8 @@ const activityQuerySchema = z
 function contextFrom(req) {
   return { actor: actorFromRequest(req) };
 }
+
+const asyncRoute = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
 
 // Import accepts larger JSON files than the rest of the UI API (export restore).
 router.post(
@@ -166,6 +173,54 @@ router.get('/projects/:id/activity', (req, res) => {
   const activity = listProjectActivity(id, limit);
   res.json({ data: activity, meta: { count: activity.length } });
 });
+
+router.get(
+  '/projects/:id/repo',
+  asyncRoute(async (req, res) => {
+    const id = parseId(req.params.id, 'labels.project');
+    const overview = await getRepoOverview(id);
+    res.json({ data: overview });
+  }),
+);
+
+router.post(
+  '/projects/:id/repo/tasks',
+  asyncRoute(async (req, res) => {
+    const id = parseId(req.params.id, 'labels.project');
+    const data = parseWith(repoTaskSchema, req.body ?? {});
+    const result = await createTaskFromRepoItem(id, data, contextFrom(req));
+    res.status(result.created ? 201 : 200).json({ data: result });
+  }),
+);
+
+router.get('/projects/:id/shares', (req, res) => {
+  const id = parseId(req.params.id, 'labels.project');
+  getProjectById(id);
+  const shares = listProjectShares(id);
+  res.json({ data: shares, meta: { count: shares.length } });
+});
+
+router.post('/shares', (req, res) => {
+  const data = parseWith(shareCreateSchema, req.body ?? {});
+  res.status(201).json({ data: createShare(data) });
+});
+
+router.delete('/shares/:id', (req, res) => {
+  const id = parseId(req.params.id, 'labels.share');
+  res.json({ data: revokeShare(id) });
+});
+
+router.get('/reminders', (req, res) => {
+  res.json({ data: getReminderStatus() });
+});
+
+router.post(
+  '/reminders/run',
+  asyncRoute(async (req, res) => {
+    const result = await runReminders({ trigger: 'manual' });
+    res.json({ data: result });
+  }),
+);
 
 router.post('/projects', (req, res) => {
   const data = parseWith(projectCreateSchema, req.body ?? {});
