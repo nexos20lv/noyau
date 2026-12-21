@@ -1,0 +1,768 @@
+<p align="center">
+  <img src="public/favicon.svg" width="72" height="72" alt="Logo NOYAU" />
+</p>
+
+<h1 align="center">NOYAU — Dev Console</h1>
+
+<p align="center">
+  <strong>Le code en ordre. Le reste suit.</strong><br />
+  Tableau de bord développeur personnel : projets, tâches, notes et API REST pour agents IA.
+</p>
+
+<p align="center">
+  <a href="https://github.com/nexos20lv/noyau/actions/workflows/ci.yml"><img src="https://github.com/nexos20lv/noyau/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-8957e5" alt="Licence MIT" /></a>
+  <img src="https://img.shields.io/badge/Node.js-%E2%89%A5%2022.12-339933?logo=node.js&amp;logoColor=white" alt="Node.js ≥ 22.12" />
+  <img src="https://img.shields.io/badge/API-REST%20v1-8957e5" alt="API REST v1" />
+  <img src="https://img.shields.io/badge/Docker-aucun-141417" alt="Zéro Docker" />
+</p>
+
+<p align="center">
+  <a href="docs/screenshots/overview.png"><img src="docs/screenshots/overview.png" alt="NOYAU — vue d'ensemble des projets" width="100%" /></a>
+</p>
+
+Tableau de bord développeur personnel : plusieurs projets, un tableau de tâches en trois colonnes, des infos & notes copiables, des clés API scopées, un journal d'audit et une API REST pour vos agents IA.
+
+- **Un seul processus Node.js**, sans Docker, sans `systemd`, sans privilège root.
+- **SQLite local** dans `DATA_DIR` (WAL, `synchronous=FULL`, clés étrangères actives).
+- **UI React** servie par le même serveur Express que l'API.
+- **Accès UI** par Google OAuth, restreint à `ALLOWED_EMAILS` ; **API agents** par `Authorization: Bearer <clé>`, jamais par cookie.
+- Direction artistique : brutalisme tactile et grille suisse, sombre, sans dégradé néon, sans glassmorphism, sans coins arrondis.
+
+> Documentation destinée à l'exploitation : ce README couvre l'installation locale, la sécurité, la référence API et la mise en ligne sur Pterodactyl.
+
+---
+
+## Sommaire
+
+- [Aperçu](#aperçu)
+- [1. Choix techniques](#1-choix-techniques)
+- [2. Arborescence](#2-arborescence)
+- [3. Démarrage local](#3-démarrage-local)
+- [4. Variables d'environnement](#4-variables-denvironnement)
+- [5. Google OAuth](#5-google-oauth)
+- [6. Sécurité](#6-sécurité)
+- [7. Interface](#7-interface)
+- [8. API REST `/api/v1`](#8-api-rest-apiv1)
+- [9. Tests, seed et sauvegardes](#9-tests-seed-et-sauvegardes)
+- [10. Mise en ligne sur Pterodactyl](#10-mise-en-ligne-sur-pterodactyl)
+- [11. Reverse proxy et HTTPS](#11-reverse-proxy-et-https)
+- [12. Dépannage](#12-dépannage)
+- [Contribuer](#contribuer)
+- [Licence](#licence)
+
+---
+
+## Aperçu
+
+| Projets & tâches | Infos & notes |
+| :---: | :---: |
+| [<img src="docs/screenshots/workspace.png" alt="Tableau de tâches en trois colonnes" width="100%">](docs/screenshots/workspace.png) | [<img src="docs/screenshots/notes.png" alt="Infos et notes Markdown copiables" width="100%">](docs/screenshots/notes.png) |
+| **Clés API, documentation & prompt agent** | **Journal d'audit** |
+| [<img src="docs/screenshots/api-access.png" alt="Clés API, documentation et prompt agent" width="100%">](docs/screenshots/api-access.png) | [<img src="docs/screenshots/api-audit.png" alt="Journal d'audit des appels API" width="100%">](docs/screenshots/api-audit.png) |
+| **Connexion Google OAuth** | **Vue mobile** |
+| [<img src="docs/screenshots/login.png" alt="Écran de connexion NOYAU" width="100%">](docs/screenshots/login.png) | [<img src="docs/screenshots/mobile-overview.png" alt="Vue mobile de NOYAU" width="220">](docs/screenshots/mobile-overview.png) |
+
+---
+
+## 1. Choix techniques
+
+| Brique | Choix | Pourquoi |
+| --- | --- | --- |
+| Runtime | **Node.js ≥ 22.12** (testé sur 22.23.4) | Requis par `better-sqlite3` 13 et Vite 8 ; LTS, disponible sur les eggs Pterodactyl. |
+| Serveur HTTP | **Express 5** | Minimal, stable, gestion native des rejets de promesses ; un seul processus sert l'API et le build statique. |
+| Base de données | **SQLite** via **better-sqlite3 13** | Embarqué, synchrone donc simple à raisonner, fichier unique sauvegardable ; WAL + `synchronous=FULL` pour la durabilité. |
+| Validation | **Zod 4** | Schémas stricts (champs inconnus refusés), messages d'erreur détaillés, sortie typée côté serveur. |
+| UI | **React 19 + Vite 8 + React Router 7** | Build statique rapide, SPA légère, aucun serveur frontend séparé en production. |
+| Rendu Markdown | **marked + DOMPurify** | Markdown des notes assaini côté navigateur (les liens s'ouvrent avec `noopener noreferrer`). |
+| Authentification UI | **google-auth-library** + session opaque maison | Flux Authorization Code + PKCE + state/nonce ; aucune dépendance à un fournisseur d'identité tiers autre que Google. |
+| Clés API | **scrypt** (`N=16384, r=8, p=1`, sel 16 octets) | Jamais de clé en clair en base ; seul un hash fort est stocké. |
+| Durcissement HTTP | **helmet**, **cookie-parser** | CSP stricte, HSTS quand `APP_URL` est en HTTPS, cookies `HttpOnly`/`SameSite=Lax`/`Secure`. |
+| Typographie | `@fontsource-variable/archivo`, `@fontsource-variable/jetbrains-mono` | Polices embarquées localement, aucune requête CDN. |
+| Icônes | `lucide-react` | Icônes SVG locales, pas d'emojis décoratifs. |
+| Tests | **node:test** natif | Aucun framework de test à installer ; les tests lancent de vrais processus serveur sur des ports libres et des bases temporaires. |
+
+Pas d'ORM, pas de bundler serveur, pas de TypeScript côté serveur : le code reste lisible et direct (`server/`, `src/`).
+
+---
+
+## 2. Arborescence
+
+```text
+.
+├── server/
+│   ├── index.js              # Démarrage, écoute PORT/SERVER_PORT, SIGTERM/SIGINT, arrêt propre
+│   ├── app.js                # Montage Express, Helmet/CSP, statique, fallback SPA, erreurs
+│   ├── config.js             # Lecture et normalisation des variables d'environnement
+│   ├── db.js                 # SQLite (WAL, synchronous=FULL, FK), schéma, fermeture/checkpoint
+│   ├── auth.js               # Sessions, CSRF, state/nonce OAuth, hachage des jetons
+│   ├── middleware.js         # requireSession, requireCsrf, requireApiAuth, scopes, CORS, audit, rate limit
+│   ├── schemas.js            # Schémas Zod (projets, tâches, notes, clés, sync)
+│   ├── validate.js           # Assistance de validation et d'erreurs
+│   ├── errors.js             # AppError et enveloppe d'erreur JSON
+│   ├── routes/
+│   │   ├── auth.js           # /api/auth : Google OAuth, session, config, dev local
+│   │   ├── app.js            # /api/app : API interne de l'UI (session + CSRF)
+│   │   └── v1.js             # /api/v1 : API REST des agents (Bearer + scopes)
+│   └── services/
+│       ├── projects.js       # Projets, slugs uniques, compteurs
+│       ├── tasks.js          # Tâches, positions par colonne, completed_at
+│       ├── notes.js          # Infos & notes, intégrité LINK/COMMAND/PORT…
+│       ├── apiKeys.js        # Création, hachage scrypt, vérification, révocation
+│       ├── audit.js          # Journal d'audit (rétention 2 000 lignes)
+│       ├── search.js         # Recherche globale projets/tâches/notes
+│       └── sync.js           # Snapshot et lot atomique /sync
+├── src/
+│   ├── main.jsx / App.jsx    # Amorçage, auth, routes SPA
+│   ├── styles.css            # Design system complet (tokens, grille, responsive)
+│   ├── lib/                  # api.js (fetch + CSRF), format.js (libellés, dates)
+│   ├── components/           # Shell, TaskBoard, NotesPanel, modales, recherche, toasts…
+│   └── pages/                # Overview, Workspace, ApiAccess
+├── public/favicon.svg
+├── docs/screenshots/         # Captures utilisées par ce README
+├── .github/workflows/ci.yml  # CI GitHub Actions : build + tests sur Node.js 22
+├── scripts/seed.js           # Démo optionnelle (4 projets, 19 tâches, 13 notes)
+├── tests/api.test.js         # Suite backend (auth, CRUD, clés, scopes, sync, CORS, audit, SIGTERM…)
+├── data/                     # Généré : noyau.sqlite (+ -wal/-shm). Ignoré par git.
+├── dist/                     # Généré par npm run build. Ignoré par git.
+├── .env.example              # Modèle de configuration
+├── .editorconfig
+├── .gitignore
+├── index.html
+├── LICENSE                   # Licence MIT
+├── package.json / package-lock.json
+├── vite.config.js
+└── README.md
+```
+
+---
+
+## 3. Démarrage local
+
+### Prérequis
+
+- **Node.js 22 LTS minimum (`>= 22.12`)**, npm 10+.
+
+### Installation et lancement (mode recommandé)
+
+```bash
+npm ci
+cp .env.example .env
+# Adaptez .env (voir section 4). Pour un essai local sans Google :
+#   NODE_ENV=development
+#   APP_URL=http://127.0.0.1:3000
+#   ALLOWED_EMAILS=dev@noyau.local
+#   DEV_LOGIN_EMAIL=dev@noyau.local
+npm run build
+npm start
+```
+
+Ouvrez <http://127.0.0.1:3000>. Sans identifiants Google dans `.env`, le bouton Google est désactivé et le bouton **Entrée locale** apparaît uniquement en développement.
+
+### Seed de démonstration (optionnel)
+
+```bash
+npm run seed             # insère la démo si la base est vide
+npm run seed -- --reset  # remet la démo à zéro (efface projets, tâches, notes, clés, audit)
+```
+
+La démo crée **Orbite**, **Chantier**, **Dépôt** et **Portfolio V1** (archivé). Arrêtez le serveur avant un `--reset`.
+
+### Développement frontend avec rechargement à chaud
+
+```bash
+npm run dev:server   # API + statique sur http://127.0.0.1:3000
+npm run dev          # Vite sur http://127.0.0.1:5173, proxy /api vers 3000
+```
+
+- Avec `APP_URL=http://127.0.0.1:3000`, l'entrée locale fonctionne via le proxy Vite.
+- Pour tester **Google OAuth** derrière Vite, mettez `APP_URL=http://127.0.0.1:5173` et déclarez `http://127.0.0.1:5173/api/auth/google/callback` dans Google Cloud (le callback traverse le proxy Vite). Sinon, testez Google OAuth après `npm run build && npm start` sur `http://127.0.0.1:3000`.
+- `npm run dev` ne sert pas le build ; en production, seul `npm start` est utilisé.
+
+### Vérifier l'installation
+
+```bash
+curl -s http://127.0.0.1:3000/healthz
+# {"status":"ok"}
+npm test
+```
+
+---
+
+## 4. Variables d'environnement
+
+Le serveur charge `.env` s'il existe (les variables déjà présentes dans l'environnement du processus, notamment celles du panneau Pterodactyl, sont prioritaires). `.env.example` documente chaque variable.
+
+| Variable | Défaut | Rôle |
+| --- | --- | --- |
+| `NODE_ENV` | `development` | Mettre `production` en ligne. En production, l'entrée locale `DEV_LOGIN_EMAIL` est **toujours ignorée**. |
+| `PORT` | `SERVER_PORT` puis `3000` | Port d'écoute HTTP. `PORT` est prioritaire sur `SERVER_PORT`. |
+| `SERVER_PORT` | — | Repli si `PORT` est absent (allocation Pterodactyl). |
+| `HOST` | `0.0.0.0` | Interface d'écoute. Mettre `127.0.0.1` uniquement si le processus et le proxy partagent le même espace réseau (serveur classique). Sur Pterodactyl, garder `0.0.0.0` pour que l'allocation soit joignable par le proxy ou le NAT. |
+| `APP_URL` | `http://localhost:<PORT>` | URL publique exacte, sans slash final. Sert d'URI de redirection OAuth et déclenche cookies `Secure`, HSTS et upgrade HTTPS quand elle commence par `https://`. |
+| `DATA_DIR` | `./data` | Dossier SQLite (relatif au dossier courant ou absolu). Créé automatiquement. |
+| `ALLOWED_EMAILS` | vide | Liste blanche d'e-mails séparés par des virgules. Vide = aucune connexion acceptée. Revérifiée à chaque requête de session. |
+| `GOOGLE_CLIENT_ID` | vide | Client OAuth 2.0 « Application Web ». |
+| `GOOGLE_CLIENT_SECRET` | vide | Secret du client OAuth. |
+| `SESSION_TTL_DAYS` | `7` | Durée de session UI, de 1 à 90 jours. |
+| `TRUST_PROXY` | `false` | `1` derrière **un** reverse proxy (Nginx, Caddy, tunnel) pour que `req.ip` et le rate limit voient l'IP cliente. Laisser vide en accès direct. |
+| `API_RATE_LIMIT_MAX` | `120` | Requêtes autorisées par clé et par fenêtre. Une limite 2× s'applique par IP avant authentification. |
+| `API_RATE_LIMIT_WINDOW_MS` | `60000` | Fenêtre fixe du rate limit, en millisecondes (1 000 à 3 600 000). |
+| `API_CORS_ORIGINS` | vide | Origines navigateur autorisées pour `/api/v1`, séparées par des virgules (ex. `https://agents.exemple.fr`). Vide = aucun CORS navigateur ; les appels serveur/`curl` ne sont pas concernés. |
+| `DEV_LOGIN_EMAIL` | vide | **Développement uniquement.** Autorise `POST /api/auth/dev` pour cette adresse, qui doit aussi figurer dans `ALLOWED_EMAILS`. Ignorée si `NODE_ENV=production`. |
+
+> Ne committez jamais `.env`. Sur Pterodactyl, saisissez les secrets dans les variables de démarrage du serveur plutôt que dans un fichier, ou protégez le fichier `.env`.
+
+---
+
+## 5. Google OAuth
+
+1. Dans [Google Cloud Console](https://console.cloud.google.com/), créez ou choisissez un projet.
+2. **APIs & Services → OAuth consent screen** : type *External* (mode *Testing*, ajoutez vos e-mails autorisés comme test users) ou *Internal* pour un espace Google Workspace. Scopes de base : `openid`, `email`, `profile` uniquement.
+3. **APIs & Services → Credentials → Create credentials → OAuth client ID → Web application**.
+4. Renseignez :
+   - **Authorized JavaScript origins** : `https://noyau.example.com` (et `http://127.0.0.1:3000` pour le local).
+   - **Authorized redirect URIs** : `https://noyau.example.com/api/auth/google/callback` — exactement `${APP_URL}/api/auth/google/callback`.
+5. Copiez `GOOGLE_CLIENT_ID` et `GOOGLE_CLIENT_SECRET` dans l'environnement, démarrez/redémarrez le serveur.
+
+Fonctionnement implémenté dans `server/routes/auth.js` :
+
+- redirection vers Google avec `state`, `nonce` (cookie `HttpOnly` limité à `/api/auth/google`) et **PKCE S256** ;
+- le `state` est à usage unique et expire après 10 minutes (stocké en mémoire du processus) ;
+- échange du code côté serveur, puis vérification du `id_token` via `OAuth2Client.verifyIdToken` (signature, audience, émetteur, expiration) ;
+- `email_verified === true` obligatoire, e-mail normalisé en minuscules ;
+- si l'e-mail n'est pas dans `ALLOWED_EMAILS` : redirection `/?auth=denied`, aucune session créée ;
+- une session est un jeton opaque aléatoire de 256 bits, stocké **haché SHA-256** en base, envoyé dans le cookie `noyau_session` (`HttpOnly`, `SameSite=Lax`, `Secure` si `APP_URL` HTTPS, `Path=/`).
+
+> Le flux OAuth réel nécessite vos identifiants Google et votre domaine ; il ne peut pas être testé hors ligne. Les cas « non configuré », « state invalide » et « production » sont couverts par la suite de tests.
+
+---
+
+## 6. Sécurité
+
+### Surface et contrôle d'accès
+
+| Préfixe | Public ? | Authentification | Usage |
+| --- | --- | --- | --- |
+| `/healthz` | oui | aucune | Sonde de disponibilité. |
+| `/api/auth/*` | oui (limité) | flow OAuth, cookie de session ou entrée locale (hors prod) | Connexion, session, déconnexion. |
+| `/api/app/*` | non | **cookie de session UI + en-tête `X-CSRF-Token`** sur `POST`/`PATCH`/`DELETE` | API interne de l'interface. |
+| `/api/v1/*` | non | **`Authorization: Bearer <clé>`** uniquement | API REST des agents IA. |
+| `/api` (inconnu) | non | — | 404 JSON. |
+| `/` et `/api-access` | coquille statique | aucune donnée sensible | SPA ; toutes les données passent par `/api/app` ou `/api/v1`. |
+
+- Une requête UI sans session valide reçoit `401` ; une session dont l'e-mail n'est plus dans `ALLOWED_EMAILS` reçoit `403` et son cookie est effacé.
+- Les routes `/api/v1` n'utilisent jamais le cookie Google : un agent ne peut pas s'appuyer sur une session navigateur.
+- Le fallback SPA ne renvoie que `dist/index.html` ; il n'expose jamais de fichiers de données.
+
+### Clés API
+
+- Format : `nyu_<8 hex>_<43 caractères base64url>` — préfixe public indexé + secret aléatoire de 256 bits.
+- Stockage : hash **scrypt** (`N=16384, r=8, p=1`, sel aléatoire de 16 octets, clé dérivée de 32 octets). Le token et le secret ne sont **jamais** écrits en base ni journalisés.
+- Le token complet n'est affiché **qu'une seule fois**, à la création dans l'interface. La liste des clés ne renvoie que le préfixe.
+- Scopes : `projects:read`, `projects:write`, `tasks:read`, `tasks:write`, `notes:read`, `notes:write`.
+- Expiration : 7, 30, 90, 365 jours ou jamais (`expiresInDays: null`). Statuts calculés : `ACTIVE`, `REVOKED`, `EXPIRED`.
+- Révocation immédiate : une clé révoquée est refusée au prochain appel (`401 api_key_revoked`), tout comme une clé expirée (`401 api_key_expired`).
+- Comparaisons de secrets et de jetons CSRF en temps constant (`timingSafeEqual`).
+
+### API REST
+
+- **Validation stricte** : schémas Zod `.strict()` (tout champ inconnu → `422`), bornes de longueur sur tous les textes, URL `http(s)` uniquement, identifiants entiers positifs.
+- **Taille** : corps JSON limité à **64 Ko** (`413 payload_too_large` au-delà) ; `Content-Type: application/json` requis dès qu'un corps est présent (`415` sinon).
+- **Rate limiting** en mémoire, par processus :
+  - avant authentification : `2 × API_RATE_LIMIT_MAX` par IP et par fenêtre ;
+  - après authentification : `API_RATE_LIMIT_MAX` par clé et par fenêtre ;
+  - en-têtes `RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset` (+ alias `X-RateLimit-*`), et `Retry-After` sur `429`.
+- **CORS verrouillé** : toute requête portant un en-tête `Origin` non listé dans `API_CORS_ORIGINS` est rejetée en `403 origin_not_allowed`, préflight `OPTIONS` compris. Sans `Origin`, les agents serveur/`curl` ne sont pas affectés. Aucun `Access-Control-Allow-Credentials` n'est émis.
+- **Journal d'audit** : chaque appel `/api/v1` est enregistré (méthode, route **sans query string**, statut, clé utilisée — id + préfixe —, durée), y compris les rejets `401/403/404/429` et les rejets CORS. Rétention : 2 000 dernières lignes ; l'UI affiche les 100 dernières.
+- **En-têtes** : CSP stricte (`script-src 'self'`, `frame-ancestors 'none'`, `object-src 'none'`), `Referrer-Policy: no-referrer`, `X-Content-Type-Options: nosniff`, HSTS et `upgrade-insecure-requests` quand `APP_URL` est HTTPS, `Cache-Control: no-store` sur les API, `X-Powered-By` désactivé.
+- **Erreurs** : aucune trace de pile ni détail interne renvoyé au client ; le détail est journalisé côté serveur.
+
+### Sessions UI et CSRF
+
+- Cookie `noyau_session` : `HttpOnly`, `SameSite=Lax`, `Path=/`, `Secure` si `APP_URL` HTTPS, durée `SESSION_TTL_DAYS`.
+- Jeton CSRF aléatoire de 256 bits exposé uniquement par `GET /api/auth/me` et à recopier dans `X-CSRF-Token` pour `POST`/`PATCH`/`DELETE` sur `/api/app/*` et `POST /api/auth/logout`.
+- L'interface envoie automatiquement ce jeton (`src/lib/api.js`).
+
+### Limites connues (assumées)
+
+- **Un seul processus** par base : le rate limit, les états OAuth et le compteur d'audit sont en mémoire. Ne lancez pas plusieurs instances sur le même `DATA_DIR` et ne comptez pas sur le rate limit pour être partagé entre redémarrages.
+- Le rate limit est une protection de base contre les boucles d'agents et les abus simples, pas un pare-feu anti-DDoS (utilisez le reverse proxy pour cela).
+- Les sauvegardes cohérentes se font serveur arrêté ou via la fonctionnalité de backup Pterodactyl (voir section 9).
+
+---
+
+## 7. Interface
+
+| Route UI | Contenu |
+| --- | --- |
+| `/` | Vue d'ensemble : compteurs (à faire, en cours, terminées, clés actives), projets actifs/archivés, activité API récente, création de projet. |
+| `/projects/:id` | Fiche projet : modifier, archiver/restaurer, repères (port, URL locale, dépôt, stack, avancement), onglet **Tableau des tâches** (`TODO`, `IN_PROGRESS`, `DONE`, priorités P1/P2/P3, glisser-déposer ou flèches, édition/suppression) et onglet **Infos & notes** (types Contexte, Commande, Lien, Port, Note ; Markdown assaini ; copie en un clic ; filtres). |
+| `/api-access` | Clés API (création, secret affiché une seule fois, scopes, expiration, révocation), référence des endpoints, exemples `curl` (lister, créer, déplacer, sync), consigne système prête à copier pour une IA, journal d'audit. |
+
+- Raccourcis : **`/`** ouvre la recherche globale (projets, tâches, notes) sauf si vous êtes dans un champ ou une modale ; **`Esc`** ferme recherche, modales et formulaires rapides.
+- La recherche mène directement à une tâche ou une note ciblée (`?tab=tasks&focus=<id>` ou `?tab=notes&focus=<id>`).
+- UI responsive : barre latérale en tiroir sur mobile, tableaux de clés et d'audit empilés en cartes, prise en charge de `prefers-reduced-motion`.
+
+---
+
+## 8. API REST `/api/v1`
+
+### Conventions
+
+- **Base** : `https://votre-domaine/api/v1` (ou `http://127.0.0.1:3000/api/v1` en local).
+- **Authentification** : `Authorization: Bearer nyu_xxxxxxxx_...` sur chaque requête.
+- **Réponse succès** : `{ "data": ... }`, avec `"meta": { "count": n }` sur les listes.
+- **Réponse erreur** : `{ "error": { "code": "...", "message": "...", "details": ... } }` (`details` optionnel).
+- **Dates** : ISO 8601 UTC (`2026-12-21T15:34:25.000Z`).
+- **Référence projet (`:ref`)** : identifiant numérique (`5`) ou slug (`orbite`).
+- **Limite de corps** : 64 Ko ; **Content-Type** `application/json`.
+- **CORS** : autorisé uniquement pour les origines de `API_CORS_ORIGINS` ; les appels sans `Origin` (agents, `curl`) sont acceptés.
+
+### Scopes
+
+| Scope | Autorise |
+| --- | --- |
+| `projects:read` | Lister et lire les projets (et snapshot projets). |
+| `projects:write` | Créer, modifier, archiver, restaurer ; opérations projets de `/sync`. |
+| `tasks:read` | Lister les tâches (et snapshot tâches). |
+| `tasks:write` | Créer, modifier, déplacer, supprimer ; opérations tâches de `/sync`. |
+| `notes:read` | Lister les infos (et snapshot notes). |
+| `notes:write` | Créer, modifier, supprimer ; opérations notes de `/sync`. |
+
+Un scope manquant donne `403 insufficient_scope` avec `details.required` (ou `details.requiredAny` pour les snapshots).
+
+### Endpoints
+
+| Méthode | Route | Scope | Description |
+| --- | --- | --- | --- |
+| `GET` | `/me` | aucun | Identité de la clé : nom, préfixe, scopes, dates. |
+| `GET` | `/projects` | `projects:read` | Liste. Query : `status=active\|archived\|all` (défaut `active`), `q` (recherche nom/slug/description, 80 car. max). |
+| `POST` | `/projects` | `projects:write` | Créer un projet. |
+| `GET` | `/projects/:ref` | `projects:read` | Lire un projet (avec compteurs `counts`). |
+| `PATCH` | `/projects/:ref` | `projects:write` | Modifier partiellement ; `status: "ARCHIVED"\|"ACTIVE"` pour archiver/restaurer. |
+| `GET` | `/projects/:ref/tasks` | `tasks:read` | Liste des tâches. Query : `status=TODO\|IN_PROGRESS\|DONE`. |
+| `POST` | `/projects/:ref/tasks` | `tasks:write` | Créer une tâche (ajoutée en fin de colonne). |
+| `PATCH` | `/projects/:ref/tasks/:id` | `tasks:write` | Modifier titre, détails, priorité et/ou statut. |
+| `POST` | `/projects/:ref/tasks/:id/move` | `tasks:write` | Déplacer : `{ "status": "...", "position"?: n }`. Sans `position`, la tâche va en fin de colonne. |
+| `DELETE` | `/projects/:ref/tasks/:id` | `tasks:write` | Supprimer une tâche. |
+| `GET` | `/projects/:ref/notes` | `notes:read` | Liste des infos. Query : `kind=NOTE\|CONTEXT\|LINK\|COMMAND\|PORT`. |
+| `POST` | `/projects/:ref/notes` | `notes:write` | Ajouter une info. |
+| `PATCH` | `/projects/:ref/notes/:id` | `notes:write` | Modifier une info. |
+| `DELETE` | `/projects/:ref/notes/:id` | `notes:write` | Supprimer une info. |
+| `GET` | `/sync` | au moins un scope `*:read` | Snapshot des sections autorisées (`projects`, `tasks`, `notes`). |
+| `POST` | `/sync` | `*:write` selon les sections + `*:read` si `includeSnapshot` | Lot atomique de opérations projets / tâches / notes, avec snapshot final optionnel. |
+
+Toute autre route `/api/v1/...` authentifiée renvoie `404 not_found` (et est auditée). Une tâche ou une note ciblée via un projet qui n'est pas le sien renvoie `404`.
+
+### Schémas des ressources
+
+**Projet**
+
+```json
+{
+  "id": 5,
+  "name": "Orbite",
+  "slug": "orbite",
+  "description": "Console de télémétrie…",
+  "stack": ["Node.js", "SQLite", "React"],
+  "repoUrl": "https://github.com/exemple/orbite",
+  "localUrl": "http://localhost:5173",
+  "port": 5173,
+  "status": "ACTIVE",
+  "createdAt": "2026-12-21T15:00:00.000Z",
+  "updatedAt": "2026-12-21T15:00:00.000Z",
+  "archivedAt": null,
+  "counts": { "todo": 2, "inProgress": 2, "done": 2, "total": 6, "notes": 5 }
+}
+```
+
+- `POST` : `name` requis (1–80) ; `slug` optionnel (2–48, minuscules/chiffres/tirets, au moins une lettre ; généré depuis `name` sinon, suffixé `-2`, `-3`… si déjà pris ; un slug explicite déjà pris → `409 slug_taken`) ; `description` ≤ 1000 ; `stack` ≤ 12 entrées de 1–24 caractères (dédoublonnée) ; `repoUrl`/`localUrl` `http(s)` ≤ 500 ou `null` ; `port` entier 1–65535 ou `null` ; `status` `ACTIVE`/`ARCHIVED`.
+- `PATCH` : tous les champs de création sont optionnels, au moins un champ est requis. `repoUrl`, `localUrl`, `port` acceptent `null` pour effacer.
+
+**Tâche**
+
+```json
+{
+  "id": 12,
+  "projectId": 5,
+  "title": "Brancher le reconnect MQTT",
+  "details": "Backoff 1s → 60s.",
+  "priority": "HIGH",
+  "status": "TODO",
+  "position": 0,
+  "createdAt": "2026-12-21T15:00:00.000Z",
+  "updatedAt": "2026-12-21T15:00:00.000Z",
+  "completedAt": null
+}
+```
+
+- `title` requis (1–160), `details` ≤ 3000, `priority` `LOW|MEDIUM|HIGH` (défaut `MEDIUM`), `status` `TODO|IN_PROGRESS|DONE` (défaut `TODO`).
+- `position` est un index 0-based dans la colonne de destination ; `position` doit être `0 ≤ position ≤ taille de la colonne` (`422` sinon). Les positions sont renumérotées automatiquement.
+- `completedAt` est renseigné au passage en `DONE` et effacé quand la tâche quitte `DONE`.
+
+**Info / note**
+
+```json
+{
+  "id": 7,
+  "projectId": 5,
+  "kind": "COMMAND",
+  "title": "Lancer la stack locale",
+  "body": "npm run dev",
+  "url": null,
+  "createdAt": "2026-12-21T15:00:00.000Z",
+  "updatedAt": "2026-12-21T15:00:00.000Z"
+}
+```
+
+- `kind` : `NOTE` (défaut), `CONTEXT`, `LINK`, `COMMAND`, `PORT`.
+- `title` requis (1–120), `body` ≤ 20 000.
+- `LINK` exige une `url` `http(s)` ; les autres types exigent un `body` non vide. La règle est appliquée aussi après fusion lors d'un `PATCH`.
+
+### Exemples `curl`
+
+```bash
+export NOYAU_URL="https://noyau.example.com"
+export NOYAU_KEY="nyu_xxxxxxxx_votre_secret"
+
+# Vérifier la clé
+curl -s "$NOYAU_URL/api/v1/me" -H "Authorization: Bearer $NOYAU_KEY"
+
+# Lister les projets actifs
+curl -s "$NOYAU_URL/api/v1/projects?status=active" -H "Authorization: Bearer $NOYAU_KEY"
+
+# Créer un projet
+curl -s -X POST "$NOYAU_URL/api/v1/projects" \
+  -H "Authorization: Bearer $NOYAU_KEY" -H "Content-Type: application/json" \
+  -d '{"name":"Veille","slug":"veille","description":"Veille technique hebdomadaire.","stack":["RSS"]}'
+
+# Créer une tâche dans un projet (par slug)
+curl -s -X POST "$NOYAU_URL/api/v1/projects/veille/tasks" \
+  -H "Authorization: Bearer $NOYAU_KEY" -H "Content-Type: application/json" \
+  -d '{"title":"Trier les sources","priority":"HIGH","status":"TODO","details":"Garder 10 flux."}'
+
+# Déplacer la tâche 12 en cours
+curl -s -X POST "$NOYAU_URL/api/v1/projects/veille/tasks/12/move" \
+  -H "Authorization: Bearer $NOYAU_KEY" -H "Content-Type: application/json" \
+  -d '{"status":"IN_PROGRESS","position":0}'
+
+# Ajouter une info
+curl -s -X POST "$NOYAU_URL/api/v1/projects/veille/notes" \
+  -H "Authorization: Bearer $NOYAU_KEY" -H "Content-Type: application/json" \
+  -d '{"kind":"LINK","title":"Flux OPML","url":"https://example.com/flux.opml","body":"Liste maintenue à la main."}'
+
+# Snapshot complet des sections autorisées
+curl -s "$NOYAU_URL/api/v1/sync" -H "Authorization: Bearer $NOYAU_KEY"
+```
+
+### Synchronisation groupée `/sync`
+
+`GET /sync` renvoie un snapshot des sections couvertes par les scopes de lecture de la clé :
+
+```json
+{
+  "data": {
+    "generatedAt": "2026-12-21T15:34:25.000Z",
+    "projects": [],
+    "tasks": [],
+    "notes": []
+  }
+}
+```
+
+Les sections non autorisées sont **absentes** (pas vides). Sans aucun scope de lecture : `403 insufficient_scope`.
+
+`POST /sync` applique un lot dans **une seule transaction SQLite** : si une opération échoue, aucune n'est appliquée.
+
+| Section | Opérations |
+| --- | --- |
+| `projects` (≤ 50) | `{ "op": "upsert", "ref"?: id\|slug, "name"?, "slug"?, "description"?, "stack"?, "repoUrl"?, "localUrl"?, "port"?, "status"? }` — avec `ref` existant : mise à jour partielle ; avec un slug inconnu ou sans `ref` : création (`name` requis) ; `{ "op": "archive" \| "restore", "ref": id\|slug }`. |
+| `tasks` (≤ 200) | `{ "op": "upsert", "id"?: id, "project"?: id\|slug, "title"?, "details"?, "priority"?, "status"?, "position"? }` — avec `id` : mise à jour (et déplacement si `position` est fourni, ou si `status` change) ; sans `id` : création (`project` et `title` requis) ; `{ "op": "move", "id", "status", "position"? }` ; `{ "op": "delete", "id" }`. |
+| `notes` (≤ 200) | `{ "op": "upsert", "id"?: id, "project"?: id\|slug, "kind"?, "title"?, "body"?, "url"? }` — avec `id` : mise à jour partielle ; sans `id` : création (`project`, `title` requis, intégrité LINK/contenu vérifiée) ; `{ "op": "delete", "id" }`. |
+
+- `includeSnapshot: true` ajoute `snapshot` (mêmes règles de scopes que `GET /sync`) à la réponse. Les opérations du lot ne sont pas appliquées si les scopes d'écriture **ou** de lecture du snapshot manquent.
+- Les opérations sont appliquées dans l'ordre : projets, puis tâches, puis notes. Vous pouvez donc créer un projet et ses tâches dans le même lot.
+- Une tâche ou une note `upsert` avec `id` et `project` doit appartenir à ce projet (`422` sinon).
+- `applied` compte les **opérations traitées** par section : `{ "projects": n, "tasks": n, "notes": n }`.
+
+```bash
+# Lot atomique : créer une tâche, la passer en fait, ajouter une info, renvoyer le snapshot
+curl -s -X POST "$NOYAU_URL/api/v1/sync" \
+  -H "Authorization: Bearer $NOYAU_KEY" -H "Content-Type: application/json" \
+  -d '{
+    "includeSnapshot": true,
+    "tasks": [
+      {"op":"upsert","project":"veille","title":"Relire la PR #42","priority":"HIGH","status":"IN_PROGRESS"},
+      {"op":"move","id":12,"status":"DONE"}
+    ],
+    "notes": [
+      {"op":"upsert","project":"veille","kind":"COMMAND","title":"Tests","body":"npm test"}
+    ]
+  }'
+```
+
+Réponse :
+
+```json
+{
+  "data": {
+    "applied": { "projects": 0, "tasks": 2, "notes": 1 },
+    "snapshot": { "generatedAt": "…", "projects": [], "tasks": [], "notes": [] }
+  }
+}
+```
+
+> Le panneau **API & agents** de l'interface fournit la même référence, des exemples `curl` prêts à copier et une **consigne système** complète à donner à votre agent (boucle `GET /sync` → `POST /sync`, règles, gestion des erreurs).
+
+### Codes HTTP et d'erreur
+
+| HTTP | Codes principaux | Quand |
+| --- | --- | --- |
+| `200` / `201` / `204` | — | Succès (lecture, création, préflight CORS). |
+| `400` | `invalid_json` | JSON mal formé. |
+| `401` | `missing_api_key`, `invalid_api_key`, `api_key_revoked`, `api_key_expired` | Problème d'authentification Bearer. |
+| `403` | `origin_not_allowed`, `insufficient_scope` | CORS refusé, scope manquant. |
+| `404` | `not_found` | Projet, tâche, note ou route inexistante. |
+| `409` | `slug_taken`, `constraint_violation` | Conflit d'unicité. |
+| `413` | `payload_too_large` | Corps > 64 Ko. |
+| `415` | `unsupported_media_type` | `Content-Type` non JSON ou encodage non pris en charge. |
+| `422` | `validation_error` | Payload invalide ; `details` liste les champs (`path`, `message`). |
+| `429` | `rate_limited` | Limite IP ou clé atteinte ; voir `Retry-After`. |
+| `500` | `internal_error` | Erreur interne, sans détail technique exposé. |
+
+Les erreurs de l'API UI (`/api/app`) suivent la même enveloppe (`authentication_required`, `session_expired`, `email_not_allowed`, `csrf_failed`, `validation_error`, etc.).
+
+---
+
+## 9. Tests, seed et sauvegardes
+
+### Suite de tests
+
+```bash
+npm test
+```
+
+La CI GitHub Actions (`.github/workflows/ci.yml`) rejoue `npm ci`, `npm run build` et `npm test` sur Node.js 22 à chaque push et pull request.
+
+`tests/api.test.js` lance le serveur dans des processus enfants isolés (ports libres, `DATA_DIR` temporaire supprimé ensuite) et vérifie notamment :
+
+- santé, allowlist, session/CSRF, refus sans cookie, mode production (entrée locale désactivée en 404), cookies `Secure`, HSTS ;
+- CRUD projets/tâches/notes via l'API UI, positions et `completedAt`, validation stricte, recherche ;
+- clés API : format, hash scrypt en base, absence du token en base, scopes, expiration, révocation ;
+- API v1 : Bearer invalide/révoqué/expiré, scopes, validation, `413`, `415`, `400`, `422`, CORS autorisé/refusé/préflight, route inconnue ;
+- `/sync` : snapshot filtré par scopes, lot atomique (rollback vérifié), opérations, refus de scopes, déplacement inter-projets refusé ;
+- audit : présence des appels rejetés et acceptés, chemins sans query string, aucun token dans l'audit ;
+- rate limit par clé (`429`, en-têtes, audit) ;
+- arrêt propre sur `SIGTERM` : code de sortie 0, log « base fermée proprement », `PRAGMA integrity_check = ok`, WAL résorbé.
+
+### Sauvegarde et restauration
+
+- Les données tiennent dans `DATA_DIR` : `noyau.sqlite` (+ `-wal` et `-shm` en fonctionnement).
+- **Sauvegarde à chaud** : effectuez un backup Pterodactyl du dossier complet (`data/` inclus), ou copiez les trois fichiers ensemble. Ne copiez pas `noyau.sqlite` seul pendant que le serveur écrit.
+- **Sauvegarde à froid (recommandée)** : arrêtez le serveur (le `SIGTERM` provoque le checkpoint WAL), puis copiez `DATA_DIR/noyau.sqlite` — un seul fichier cohérent.
+- **Restauration** : serveur arrêté, remettez `noyau.sqlite` dans `DATA_DIR` (supprimez d'éventuels `-wal`/`-shm` résiduels), redémarrez.
+- Testez régulièrement une restauration sur une base temporaire (`DATA_DIR=/tmp/noyau-restore PORT=3999 node server/index.js`).
+
+### Mise à jour de l'application
+
+1. Sauvegardez `data/`.
+2. Remplacez les sources (sans écraser `.env` ni `data/`).
+3. `npm ci --include=dev && npm run build`
+4. Redémarrez le serveur ; le schéma est créé/mis à niveau au démarrage.
+
+---
+
+## 10. Mise en ligne sur Pterodactyl
+
+Aucun `Dockerfile`, aucun `docker-compose`, aucun `systemd`. L'application est un simple processus Node.js, compatible avec un egg Node.js de Pterodactyl (hébergé ou auto-hébergé).
+
+### 10.1 Egg et version de Node
+
+- Choisissez un **egg Node.js générique** avec **Node.js 22 LTS** (minimum `22.12`). Les binaires natifs de `better-sqlite3` et Vite 8 en dépendent.
+- Si vous changez de version majeure de Node plus tard, supprimez `node_modules` et relancez `npm ci --include=dev` : les modules natifs doivent être recompilés pour la nouvelle version.
+
+### 10.2 Envoyer les fichiers
+
+Envoyez à la racine du serveur (`/home/container`) les fichiers nécessaires à l'exécution, **sans** `node_modules/`, `dist/`, `data/`, `.env`, ni fichiers temporaires :
+
+```text
+server/  src/  scripts/  tests/  public/
+package.json  package-lock.json  vite.config.js  index.html
+.env.example  .gitignore  README.md
+```
+
+Les dossiers `docs/`, `.github/` et les fichiers `LICENSE`, `.editorconfig` ne sont pas requis pour faire tourner l'application : vous pouvez les omettre. Vous pouvez aussi cloner votre dépôt Git depuis le panneau si l'egg le permet.
+
+### 10.3 Installer et construire
+
+Dans la console du serveur Pterodactyl (ou via un terminal si votre hébergeur en donne un) :
+
+```bash
+npm ci --include=dev
+npm run build
+```
+
+> **Important** : `--include=dev` est nécessaire car `NODE_ENV=production` est souvent déjà défini dans les variables du panneau ; sans lui, npm ignorerait Vite et le build échouerait. `npm ci --include=dev` installe tout, construit, et le processus de production n'utilise que les dépendances d'exécution.
+
+Si votre egg n'offre pas de console shell : mettez temporairement la **Startup Command** à `npm ci --include=dev && npm run build`, démarrez une fois, attendez la fin du build (le serveur ne reste pas lancé), puis remettez la commande de démarrage ci-dessous.
+
+### 10.4 Variables d'environnement (panneau)
+
+Créez les variables suivantes dans l'onglet *Startup* / *Variables* de votre serveur (elles sont prioritaires sur `.env`) :
+
+| Variable | Valeur en production |
+| --- | --- |
+| `NODE_ENV` | `production` |
+| `HOST` | `0.0.0.0` (indispensable sur Pterodactyl pour que l'allocation soit joignable) |
+| `SERVER_PORT` **ou** `PORT` | Port de l'allocation Pterodactyl (ex. `3000`). `PORT` est prioritaire ; `SERVER_PORT` sert de repli. |
+| `APP_URL` | `https://noyau.example.com` (exactement, sans slash final) |
+| `DATA_DIR` | `./data` (ou `/home/container/data`) |
+| `ALLOWED_EMAILS` | `vous@gmail.com,collegue@exemple.fr` |
+| `GOOGLE_CLIENT_ID` | identifiant client OAuth |
+| `GOOGLE_CLIENT_SECRET` | secret client OAuth |
+| `SESSION_TTL_DAYS` | `7` (optionnel) |
+| `TRUST_PROXY` | `1` derrière un reverse proxy ; vide sinon |
+| `API_RATE_LIMIT_MAX` | `120` (optionnel) |
+| `API_RATE_LIMIT_WINDOW_MS` | `60000` (optionnel) |
+| `API_CORS_ORIGINS` | vide, ou origines navigateur autorisées (optionnel) |
+
+Ne définissez **pas** `DEV_LOGIN_EMAIL` en production (elle serait ignorée, mais autant ne pas la mettre). N'ajoutez `PORT` et `SERVER_PORT` que si votre egg ne fournit pas déjà l'un des deux.
+
+### 10.5 Commande de démarrage
+
+```text
+node server/index.js
+```
+
+ou, de façon équivalente :
+
+```text
+npm start
+```
+
+Les deux lisent `PORT` puis `SERVER_PORT`, écoutent sur `HOST`, créent `DATA_DIR` si besoin et gèrent `SIGTERM`/`SIGINT`. `node server/index.js` est recommandé pour que le signal d'arrêt du panneau arrive directement au processus Node.
+
+L'arrêt depuis le panneau envoie `SIGTERM` : le serveur ferme l'écoute, vide le WAL (`wal_checkpoint(TRUNCATE)`), ferme SQLite et sort avec le code 0 (forçage après 10 s si des connexions traînent).
+
+### 10.6 Port et dossier de données
+
+- Déclarez l'allocation (port) dans Pterodactyl et reportez-la dans `SERVER_PORT`/`PORT`.
+- L'application écoute sur `0.0.0.0` par défaut, ce qui convient à une allocation Pterodactyl publique.
+- Le dossier `DATA_DIR` doit être accessible en écriture par l'utilisateur du conteneur (`/home/container` en général). En cas d'erreur `SQLITE_CANTOPEN` ou `EACCES`, vérifiez les permissions du dossier `data/` via le gestionnaire de fichiers ou `chown -R` depuis la console si elle est disponible.
+- N'utilisez qu'**une seule instance** Pterodactyl sur un même `DATA_DIR`.
+
+### 10.7 Google OAuth en production
+
+1. Déclarez `https://noyau.example.com` en *Authorized JavaScript origin*.
+2. Déclarez `https://noyau.example.com/api/auth/google/callback` en *Authorized redirect URI*.
+3. Ajoutez les e-mails autorisés comme test users si l'écran de consentement est en mode *Testing*.
+4. Vérifiez que `APP_URL` correspond exactement à `https://noyau.example.com` (protocole et domaine compris), sinon Google renvoie `redirect_uri_mismatch` ou le cookie de session n'est pas posé sur le bon domaine.
+
+### 10.8 Backups Pterodactyl
+
+- Programmez un backup du serveur incluant `data/` (ou uniquement `data/noyau.sqlite` via une tâche planifiée).
+- Pour un backup à chaud parfaitement cohérent, préférez un arrêt du serveur dans la tâche planifiée (ou un backup du dossier `data/` entier incluant `-wal`/`-shm`), puis redémarrage.
+- Testez la restauration : arrêt, remplacement de `data/noyau.sqlite` (sans ancien `-wal`/`-shm`), redémarrage.
+
+---
+
+## 11. Reverse proxy et HTTPS
+
+Placez un reverse proxy TLS devant l'allocation Node et **n'exposez pas** le port applicatif publiquement si possible.
+
+- `APP_URL=https://noyau.example.com`
+- `HOST=0.0.0.0` côté Pterodactyl (le conteneur doit être joignable sur son allocation).
+- `TRUST_PROXY=1` (un seul proxy) pour que les cookies `Secure`, HSTS et le rate limit par IP fonctionnent correctement.
+- Le proxy doit transmettre `Host`, `X-Forwarded-For` et `X-Forwarded-Proto`.
+- Aucun WebSocket n'est utilisé ; il n'y a rien de particulier à activer pour cela.
+- Limitez `client_max_body_size` à `1m` (l'API applicative plafonne déjà à 64 Ko).
+
+### Nginx (avec certificats Let's Encrypt, Certbot)
+
+```nginx
+server {
+    listen 80;
+    listen [::]:80;
+    server_name noyau.example.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name noyau.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/noyau.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/noyau.example.com/privkey.pem;
+    ssl_protocols TLSv1.2 TLSv1.3;
+
+    client_max_body_size 1m;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;   # ou IP_du_noeud:PORT_ALLOCATION
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 30s;
+    }
+}
+```
+
+Si le proxy et le serveur Pterodactyl sont sur deux machines, remplacez `127.0.0.1:3000` par l'IP du nœud et le port de l'allocation, laissez `HOST=0.0.0.0` côté Pterodactyl, et restreignez le pare-feu du nœud pour n'accepter ce port que depuis l'IP du proxy.
+
+### Caddy (HTTPS automatique)
+
+```caddyfile
+noyau.example.com {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:3000
+}
+```
+
+Caddy gère les certificats, `X-Forwarded-For` et `X-Forwarded-Proto` automatiquement. Mettez `TRUST_PROXY=1`.
+
+> Si vous utilisez Cloudflare (proxy activé), choisissez SSL/TLS **Full (strict)** et `TRUST_PROXY=1`. Vérifiez que les redirections OAuth utilisent bien `https://noyau.example.com`.
+
+Vérifications après mise en place :
+
+```bash
+curl -sI https://noyau.example.com/healthz | grep -iE 'HTTP/|strict-transport|content-security'
+curl -s  https://noyau.example.com/healthz
+```
+
+---
+
+## 12. Dépannage
+
+| Symptôme | Cause probable | Solution |
+| --- | --- | --- |
+| `Google OAuth non configuré` | `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` absents | Renseignez-les puis redémarrez. |
+| `redirect_uri_mismatch` | URI Google différente de `${APP_URL}/api/auth/google/callback` | Alignez `APP_URL`, l'origine et l'URI de redirection. |
+| Connexion Google OK puis retour à la page de connexion | Cookie `Secure` sur site HTTP, ou `APP_URL` incohérent | Utilisez HTTPS et `APP_URL=https://…` sans slash final. |
+| `403 email_not_allowed` | E-mail absent de `ALLOWED_EMAILS` | Ajoutez-le (liste séparée par des virgules), reconnectez-vous. En prod, `DEV_LOGIN_EMAIL` n'ouvre jamais l'accès. |
+| `403 csrf_failed` | En-tête `X-CSRF-Token` absent/invalide | Rechargez la page ; l'UI le renvoie automatiquement. Pour un appel manuel : récupérez `csrfToken` via `GET /api/auth/me` avec le cookie. |
+| `401 authentication_required` en boucle | Session expirée, supprimée, ou e-mail retiré de la liste blanche | Reconnectez-vous. |
+| `SQLITE_CANTOPEN` / `EACCES` | `DATA_DIR` non inscriptible | Corrigez les permissions ou le chemin (`./data`). |
+| `Could not locate the bindings file` / `NODE_MODULE_VERSION` | `node_modules` installé avec une autre version de Node | `rm -rf node_modules && npm ci --include=dev && npm run build`. |
+| `vite: not found` au build | `NODE_ENV=production` pendant `npm ci` | `npm ci --include=dev && npm run build`. |
+| Le serveur écoute mais le panneau affiche hors ligne | Port différent de l'allocation | Définissez `SERVER_PORT`/`PORT` sur le port alloué. |
+| `429 rate_limited` | Boucle d'agent ou limite trop basse | Attendez la fenêtre (`Retry-After`) ou ajustez `API_RATE_LIMIT_MAX`. |
+| `403 origin_not_allowed` | Appel navigateur depuis une origine absente de `API_CORS_ORIGINS` | Ajoutez l'origine exacte (schéma + hôte + port), ou appelez l'API côté serveur. |
+| Frontend non compilé (`503`) | `dist/` absent | `npm run build` puis redémarrez. |
+| Le rechargement de `/api-access` échoue en 404 | Ancienne version ou route `/api` utilisée | L'UI est servie sur `/api-access` ; `/api` est réservé aux routes serveur. |
+
+Journalisation : le serveur écrit sur la sortie standard et la sortie d'erreur (visibles dans la console Pterodactyl). Les secrets, jetons de session, clés API et mots de passe n'y sont jamais journalisés.
+
+---
+
+## Contribuer
+
+Les issues et pull requests sont bienvenues. Pour un changement de code : créez une branche, lancez `npm test` et `npm run build`, puis ouvrez la PR en décrivant le comportement modifié.
+
+## Licence
+
+Publié sous licence [MIT](LICENSE) — © 2026 NeXoS_20.
