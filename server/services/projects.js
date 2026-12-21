@@ -1,7 +1,25 @@
 import { db } from '../db.js';
 import { conflict, notFound } from '../errors.js';
+import { t } from '../i18n.js';
+import { clipLabel, recordActivity } from './activity.js';
 
 const has = (object, key) => Object.prototype.hasOwnProperty.call(object, key);
+
+const PROJECT_FIELD_LABELS = {
+  name: 'nom',
+  slug: 'slug',
+  description: 'description',
+  stack: 'stack',
+  repoUrl: 'dépôt',
+  localUrl: 'URL locale',
+  port: 'port',
+  status: 'statut',
+};
+
+function stripCounts(project) {
+  const { counts, ...plain } = project;
+  return plain;
+}
 
 export function nowIso() {
   return new Date().toISOString();
@@ -86,7 +104,7 @@ function uniqueSlug(base) {
     const candidate = `${base.slice(0, 48 - tail.length).replace(/-+$/g, '')}${tail}`;
     if (!exists.get(candidate)) return candidate;
   }
-  throw conflict('slug_taken', 'Impossible de générer un slug unique.');
+  throw conflict('slug_taken', t('errors.slugUnique'));
 }
 
 export function listProjects({ status = 'all', q = '' } = {}) {
@@ -120,7 +138,7 @@ export function getProjectRowBySlug(slug) {
 
 export function getProjectById(id) {
   const row = selectProject('p.id = ?', [id]);
-  if (!row) throw notFound('Projet introuvable.');
+  if (!row) throw notFound(t('errors.projectNotFound'));
   return mapProject(row);
 }
 
@@ -129,7 +147,7 @@ export function resolveProjectRef(ref) {
   const row = asNumber !== null
     ? selectProject('p.id = ?', [asNumber])
     : selectProject('p.slug = ?', [String(ref)]);
-  if (!row) throw notFound('Projet introuvable.');
+  if (!row) throw notFound(t('errors.projectNotFound'));
   return mapProject(row);
 }
 
@@ -140,11 +158,11 @@ export function touchProject(projectId, timestamp = nowIso()) {
 function assertSlugAvailable(slug, exceptId = null) {
   const row = db.prepare('SELECT id FROM projects WHERE slug = ?').get(slug);
   if (row && row.id !== exceptId) {
-    throw conflict('slug_taken', `Le slug « ${slug} » est déjà utilisé.`);
+    throw conflict('slug_taken', t('errors.slugTaken', { slug }));
   }
 }
 
-export const createProject = db.transaction((data) => {
+export const createProject = db.transaction((data, context = {}) => {
   const timestamp = nowIso();
   const slug = data.slug ? data.slug : uniqueSlug(slugify(data.name));
   if (data.slug) assertSlugAvailable(slug);
@@ -168,12 +186,27 @@ export const createProject = db.transaction((data) => {
       timestamp,
       status === 'ARCHIVED' ? timestamp : null,
     );
-  return getProjectById(Number(result.lastInsertRowid));
+  const project = getProjectById(Number(result.lastInsertRowid));
+  if (context.record !== false) {
+    recordActivity({
+      projectId: project.id,
+      actor: context.actor,
+      entityType: 'project',
+      entityId: project.id,
+      entityLabel: project.name,
+      action: 'created',
+      summary: `Projet « ${clipLabel(project.name)} » créé`,
+      before: null,
+      after: stripCounts(project),
+    });
+  }
+  return project;
 });
 
-export const updateProject = db.transaction((id, data) => {
+export const updateProject = db.transaction((id, data, context = {}) => {
   const existing = getProjectRow(id);
-  if (!existing) throw notFound('Projet introuvable.');
+  if (!existing) throw notFound(t('errors.projectNotFound'));
+  const before = stripCounts(getProjectById(id));
 
   const timestamp = nowIso();
   const sets = [];
@@ -202,11 +235,62 @@ export const updateProject = db.transaction((id, data) => {
   add('updated_at', timestamp);
   params.push(id);
   db.prepare(`UPDATE projects SET ${sets.join(', ')} WHERE id = ?`).run(...params);
+  const after = stripCounts(getProjectById(id));
+  const changed = Object.keys(PROJECT_FIELD_LABELS).filter(
+    (key) => JSON.stringify(before[key]) !== JSON.stringify(after[key]),
+  );
+  // A PATCH with identical values is not an event worth recording.
+  if (changed.length && context.record !== false) {
+    let summary;
+    if (before.status !== after.status) {
+      summary = `Projet « ${clipLabel(after.name)} » ${after.status === 'ARCHIVED' ? 'archivé' : 'restauré'}`;
+    } else {
+      summary = `Projet « ${clipLabel(after.name)} » modifié (${changed.map((key) => PROJECT_FIELD_LABELS[key]).join(', ')})`;
+    }
+    recordActivity({
+      projectId: id,
+      actor: context.actor,
+      entityType: 'project',
+      entityId: id,
+      entityLabel: after.name,
+      action: 'updated',
+      summary,
+      before,
+      after,
+    });
+  }
   return getProjectById(id);
+});
+
+/** Restore an exact project snapshot (used by activity undo, including archived_at). */
+export const restoreProjectSnapshot = db.transaction((snapshot) => {
+  const existing = getProjectRow(snapshot.id);
+  if (!existing) throw notFound(t('errors.projectNotFound'));
+  assertSlugAvailable(snapshot.slug, snapshot.id);
+  const timestamp = nowIso();
+  db.prepare(
+    `UPDATE projects
+     SET name = ?, slug = ?, description = ?, stack = ?, repo_url = ?, local_url = ?, port = ?,
+         status = ?, archived_at = ?, updated_at = ?
+     WHERE id = ?`,
+  ).run(
+    snapshot.name,
+    snapshot.slug,
+    snapshot.description ?? '',
+    JSON.stringify(snapshot.stack ?? []),
+    snapshot.repoUrl ?? null,
+    snapshot.localUrl ?? null,
+    snapshot.port ?? null,
+    snapshot.status ?? 'ACTIVE',
+    snapshot.archivedAt ?? null,
+    timestamp,
+    snapshot.id,
+  );
+  return getProjectById(snapshot.id);
 });
 
 export function requireProjectRow(id) {
   const row = getProjectRow(id);
-  if (!row) throw notFound('Projet introuvable.');
+  if (!row) throw notFound(t('errors.projectNotFound'));
   return row;
 }

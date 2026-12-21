@@ -1,3 +1,5 @@
+import { t } from './i18n.js';
+
 export class AppError extends Error {
   constructor(status, code, message, details) {
     super(message);
@@ -14,11 +16,11 @@ export function errorBody(code, message, details) {
   return { error };
 }
 
-export function notFound(message = 'Ressource introuvable.') {
+export function notFound(message = t('errors.notFoundDefault')) {
   return new AppError(404, 'not_found', message);
 }
 
-export function validationError(message = 'Données invalides.', details) {
+export function validationError(message = t('errors.validation'), details) {
   return new AppError(422, 'validation_error', message, details);
 }
 

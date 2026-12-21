@@ -8,12 +8,13 @@ import {
 } from 'lucide-react';
 import { api, describeError, isAuthError } from '../lib/api.js';
 import {
-  NOTE_KIND_META,
   NOTE_KIND_ORDER,
   formatDate,
+  getNoteKindMeta,
   pad2,
   stripProtocol,
 } from '../lib/format.js';
+import { useI18n } from '../lib/i18n.jsx';
 import { CopyButton, FormError, Markdown, Modal } from './ui.jsx';
 
 function copyPayload(note) {
@@ -21,27 +22,17 @@ function copyPayload(note) {
   return note.body;
 }
 
-function copyLabel(note) {
-  switch (note.kind) {
-    case 'LINK': return 'Copier le lien';
-    case 'COMMAND': return 'Copier la commande';
-    case 'PORT': return 'Copier le port';
-    case 'CONTEXT': return 'Copier le contexte';
-    default: return 'Copier la note';
-  }
-}
-
-function copyToast(note) {
-  switch (note.kind) {
-    case 'LINK': return 'Lien copié.';
-    case 'COMMAND': return 'Commande copiée.';
-    case 'PORT': return 'Port copié.';
-    case 'CONTEXT': return 'Contexte copié.';
-    default: return 'Note copiée.';
-  }
-}
+const COPY_KEYS = {
+  LINK: ['notes.copyLink', 'notes.copiedLink'],
+  COMMAND: ['notes.copyCommand', 'notes.copiedCommand'],
+  PORT: ['notes.copyPort', 'notes.copiedPort'],
+  CONTEXT: ['notes.copyContext', 'notes.copiedContext'],
+  NOTE: ['notes.copyNote', 'notes.copiedNote'],
+};
 
 function NoteEditModal({ note = null, projectId, onClose, onChanged, onAuthLost }) {
+  const { t } = useI18n();
+  const kindMeta = getNoteKindMeta(t);
   const isEdit = Boolean(note);
   const [kind, setKind] = useState(note?.kind ?? 'NOTE');
   const [title, setTitle] = useState(note?.title ?? '');
@@ -50,7 +41,7 @@ function NoteEditModal({ note = null, projectId, onClose, onChanged, onAuthLost 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const meta = NOTE_KIND_META[kind];
+  const meta = kindMeta[kind] || kindMeta.NOTE;
   const formId = `note-form-${note?.id ?? 'new'}`;
 
   const validateUrl = (value) => {
@@ -69,20 +60,20 @@ function NoteEditModal({ note = null, projectId, onClose, onChanged, onAuthLost 
     const cleanBody = body.trim();
     const cleanUrl = url.trim();
     if (!cleanTitle) {
-      setError('Le titre est requis.');
+      setError(t('notes.errTitle'));
       return;
     }
     if (kind === 'LINK') {
       if (!cleanUrl) {
-        setError('Un lien requiert une URL.');
+        setError(t('notes.errLinkUrl'));
         return;
       }
       if (!validateUrl(cleanUrl)) {
-        setError('L’URL doit commencer par http:// ou https://.');
+        setError(t('notes.errUrl'));
         return;
       }
     } else if (!cleanBody) {
-      setError('Le contenu est requis.');
+      setError(t('notes.errContent'));
       return;
     }
 
@@ -100,7 +91,7 @@ function NoteEditModal({ note = null, projectId, onClose, onChanged, onAuthLost 
       } else {
         await api(`/api/app/projects/${projectId}/notes`, { method: 'POST', body: payload });
       }
-      await onChanged(isEdit ? 'Info mise à jour.' : 'Info ajoutée.');
+      await onChanged(isEdit ? t('notes.updatedToast') : t('notes.addedToast'));
       onClose();
     } catch (submitError) {
       if (isAuthError(submitError)) {
@@ -117,7 +108,7 @@ function NoteEditModal({ note = null, projectId, onClose, onChanged, onAuthLost 
     setBusy(true);
     try {
       await api(`/api/app/notes/${note.id}`, { method: 'DELETE' });
-      await onChanged('Info supprimée.');
+      await onChanged(t('notes.deletedToast'));
       onClose();
     } catch (deleteError) {
       if (isAuthError(deleteError)) {
@@ -131,25 +122,31 @@ function NoteEditModal({ note = null, projectId, onClose, onChanged, onAuthLost 
   };
 
   const bodyLabel = kind === 'LINK'
-    ? 'Description (Markdown, optionnel)'
+    ? t('notes.bodyLink')
     : kind === 'COMMAND'
-      ? 'Commande(s)'
+      ? t('notes.bodyCommand')
       : kind === 'PORT'
-        ? 'Détails de connexion'
-        : 'Contenu (Markdown)';
+        ? t('notes.bodyPort')
+        : t('notes.bodyDefault');
 
   const bodyPlaceholder = kind === 'COMMAND'
-    ? 'npm run dev\n# UI → http://localhost:5173'
+    ? t('notes.phCommand')
     : kind === 'PORT'
-      ? '3000  ·  http://localhost:3000\nWebSocket : 3001'
+      ? t('notes.phPort')
       : kind === 'LINK'
-        ? 'Pourquoi ce lien ? Ce qu’il contient (optionnel).'
-        : 'Contexte, décisions, liens internes, commandes… Markdown pris en charge.';
+        ? t('notes.phLink')
+        : t('notes.phDefault');
+
+  const titlePlaceholder = kind === 'COMMAND'
+    ? t('notes.titlePlaceholderCommand')
+    : kind === 'LINK'
+      ? t('notes.titlePlaceholderLink')
+      : t('notes.titlePlaceholderDefault');
 
   return (
     <Modal
-      kicker={isEdit ? `INFO / N—${pad2(note.id)}` : 'INFO / NOUVELLE'}
-      title={isEdit ? 'Modifier l’info' : 'Nouvelle info'}
+      kicker={isEdit ? t('notes.kickerEdit', { id: pad2(note.id) }) : t('notes.kickerNew')}
+      title={isEdit ? t('notes.titleEdit') : t('notes.titleNew')}
       size="lg"
       onClose={onClose}
       footer={(
@@ -158,24 +155,24 @@ function NoteEditModal({ note = null, projectId, onClose, onChanged, onAuthLost 
             {isEdit && (!confirmDelete ? (
               <button type="button" className="btn btn-ghost btn-danger-ghost" onClick={() => setConfirmDelete(true)} disabled={busy}>
                 <Trash2 size={14} aria-hidden="true" />
-                <span>Supprimer</span>
+                <span>{t('common.delete')}</span>
               </button>
             ) : isEdit ? (
               <div className="delete-confirm">
-                <span>Supprimer définitivement ?</span>
+                <span>{t('taskBoard.deleteConfirm')}</span>
                 <button type="button" className="btn btn-sm btn-danger" onClick={remove} disabled={busy}>
-                  {busy ? 'Suppression…' : 'Confirmer'}
+                  {busy ? t('common.deleting') : t('common.confirm')}
                 </button>
                 <button type="button" className="text-btn" onClick={() => setConfirmDelete(false)} disabled={busy}>
-                  Non
+                  {t('common.no')}
                 </button>
               </div>
             ) : null)}
           </div>
           <div className="modal-foot-actions">
-            <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>Annuler</button>
+            <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>{t('common.cancel')}</button>
             <button type="submit" form={formId} className="btn btn-primary" disabled={busy}>
-              {busy && !confirmDelete ? 'Enregistrement…' : isEdit ? 'Enregistrer' : 'Ajouter l’info'}
+              {busy && !confirmDelete ? t('common.saving') : isEdit ? t('common.save') : t('notes.addSubmit')}
             </button>
           </div>
         </>
@@ -185,10 +182,10 @@ function NoteEditModal({ note = null, projectId, onClose, onChanged, onAuthLost 
         <FormError message={error} />
 
         <div className="field">
-          <span className="field-label">Type d’info</span>
-          <div className="kind-picker" role="group" aria-label="Type d’info">
+          <span className="field-label">{t('notes.typeLabel')}</span>
+          <div className="kind-picker" role="group" aria-label={t('notes.typeLabel')}>
             {NOTE_KIND_ORDER.map((value) => {
-              const item = NOTE_KIND_META[value];
+              const item = kindMeta[value];
               return (
                 <button
                   key={value}
@@ -207,13 +204,13 @@ function NoteEditModal({ note = null, projectId, onClose, onChanged, onAuthLost 
         </div>
 
         <label className="field">
-          <span className="field-label">Titre <em>*</em></span>
+          <span className="field-label">{t('notes.titleLabel')} <em>*</em></span>
           <input
             type="text"
             value={title}
             onChange={(event) => setTitle(event.target.value)}
             maxLength={120}
-            placeholder={kind === 'COMMAND' ? 'Ex. Lancer la stack locale' : kind === 'LINK' ? 'Ex. Maquette des courbes' : 'Titre court et explicite'}
+            placeholder={titlePlaceholder}
             autoFocus
             disabled={busy}
           />
@@ -253,6 +250,8 @@ function NoteEditModal({ note = null, projectId, onClose, onChanged, onAuthLost 
 }
 
 export default function NotesPanel({ project, notes, onChanged, onAuthLost, focusId }) {
+  const { t, lang } = useI18n();
+  const kindMeta = getNoteKindMeta(t);
   const [filter, setFilter] = useState('ALL');
   const [editor, setEditor] = useState(null); // null | { note: null | object }
   const [highlightId, setHighlightId] = useState(null);
@@ -289,7 +288,7 @@ export default function NotesPanel({ project, notes, onChanged, onAuthLost, focu
   return (
     <div className="notes-wrap">
       <div className="notes-toolbar">
-        <div className="note-filters" role="tablist" aria-label="Filtrer les infos">
+        <div className="note-filters" role="tablist" aria-label={t('notes.filterAria')}>
           <button
             type="button"
             role="tab"
@@ -297,7 +296,7 @@ export default function NotesPanel({ project, notes, onChanged, onAuthLost, focu
             className={filter === 'ALL' ? 'is-active' : ''}
             onClick={() => setFilter('ALL')}
           >
-            TOUT <span>{pad2(notes.length)}</span>
+            {t('notes.filterAll')} <span>{pad2(notes.length)}</span>
           </button>
           {filterKinds.map((kind) => (
             <button
@@ -308,13 +307,13 @@ export default function NotesPanel({ project, notes, onChanged, onAuthLost, focu
               className={filter === kind ? 'is-active' : ''}
               onClick={() => setFilter(kind)}
             >
-              {NOTE_KIND_META[kind].plural.toUpperCase()} <span>{pad2(counts[kind])}</span>
+              {kindMeta[kind].plural.toUpperCase()} <span>{pad2(counts[kind])}</span>
             </button>
           ))}
         </div>
         <button type="button" className="btn btn-primary" onClick={() => setEditor({ note: null })}>
           <Plus size={16} aria-hidden="true" />
-          <span>Nouvelle info</span>
+          <span>{t('notes.newInfo')}</span>
         </button>
       </div>
 
@@ -322,11 +321,11 @@ export default function NotesPanel({ project, notes, onChanged, onAuthLost, focu
         <div className="empty-block empty-block-lg">
           <span className="empty-index" aria-hidden="true">00</span>
           <div>
-            <strong>Aucune info pour ce projet.</strong>
-            <p>Gardez le contexte à portée de main : décisions, commandes, ports, liens et notes Markdown copiables en un clic.</p>
+            <strong>{t('notes.emptyTitle')}</strong>
+            <p>{t('notes.emptyText')}</p>
             <button type="button" className="btn btn-primary" onClick={() => setEditor({ note: null })}>
               <Plus size={16} aria-hidden="true" />
-              <span>Ajouter une info</span>
+              <span>{t('notes.addInfo')}</span>
             </button>
           </div>
         </div>
@@ -334,15 +333,16 @@ export default function NotesPanel({ project, notes, onChanged, onAuthLost, focu
         <div className="empty-block">
           <span className="empty-index" aria-hidden="true">—</span>
           <div>
-            <strong>Aucune info de ce type.</strong>
-            <p>Changez de filtre ou ajoutez une nouvelle info.</p>
+            <strong>{t('notes.emptyFilterTitle')}</strong>
+            <p>{t('notes.emptyFilterText')}</p>
           </div>
         </div>
       ) : (
         <div className="notes-grid">
           {visibleNotes.map((note) => {
-            const meta = NOTE_KIND_META[note.kind] || NOTE_KIND_META.NOTE;
+            const meta = kindMeta[note.kind] || kindMeta.NOTE;
             const isCode = note.kind === 'COMMAND' || note.kind === 'PORT';
+            const copyKeys = COPY_KEYS[note.kind] || COPY_KEYS.NOTE;
             return (
               <article
                 key={note.id}
@@ -378,15 +378,15 @@ export default function NotesPanel({ project, notes, onChanged, onAuthLost, focu
                   <div className="note-card-actions">
                     <CopyButton
                       text={copyPayload(note)}
-                      label={copyLabel(note)}
-                      toastMessage={copyToast(note)}
+                      label={t(copyKeys[0])}
+                      toastMessage={t(copyKeys[1])}
                     />
                     <button type="button" className="btn btn-ghost btn-sm" onClick={() => setEditor({ note })}>
                       <Pencil size={13} aria-hidden="true" />
-                      <span>Modifier</span>
+                      <span>{t('common.edit')}</span>
                     </button>
                   </div>
-                  <span className="note-card-date">MAJ {formatDate(note.updatedAt)}</span>
+                  <span className="note-card-date">{t('notes.updatedAt', { date: formatDate(note.updatedAt, lang) })}</span>
                 </footer>
               </article>
             );

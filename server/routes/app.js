@@ -1,8 +1,10 @@
 import { Router } from 'express';
 import express from 'express';
+import { z } from 'zod';
 import { config } from '../config.js';
 import { requireCsrf, requireSession } from '../middleware.js';
 import { AppError } from '../errors.js';
+import { t } from '../i18n.js';
 import { parseId, parseWith } from '../validate.js';
 import {
   createProject,
@@ -10,12 +12,24 @@ import {
   listProjects,
   updateProject,
 } from '../services/projects.js';
-import { createTask, deleteTask, moveTask, listTasks, updateTask } from '../services/tasks.js';
+import {
+  createTask,
+  deleteTask,
+  listOpenDueTasks,
+  listTasks,
+  moveTask,
+  updateTask,
+} from '../services/tasks.js';
 import { createNote, deleteNote, listNotes, updateNote } from '../services/notes.js';
 import { createApiKey, listApiKeys, revokeApiKey } from '../services/apiKeys.js';
 import { listAuditLogs } from '../services/audit.js';
 import { searchAll } from '../services/search.js';
+import { actorFromRequest, listProjectActivity } from '../services/activity.js';
+import { undoActivity } from '../services/undo.js';
+import { buildExport, importData } from '../services/transfer.js';
+import { subscribeEvents } from '../services/events.js';
 import {
+  importSchema,
   keyCreateSchema,
   noteCreateSchema,
   noteUpdateSchema,
@@ -29,12 +43,67 @@ import {
 
 const router = Router();
 
+const activityQuerySchema = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(200).default(100),
+  })
+  .strict();
+
+function contextFrom(req) {
+  return { actor: actorFromRequest(req) };
+}
+
+// Import accepts larger JSON files than the rest of the UI API (export restore).
+router.post(
+  '/import',
+  requireSession,
+  requireCsrf,
+  express.json({ limit: '5mb', strict: true }),
+  (req, res) => {
+    const payload = parseWith(importSchema, req.body ?? {});
+    const imported = importData(payload);
+    res.json({ data: { imported } });
+  },
+);
+
 router.use(requireSession, requireCsrf, express.json({ limit: '64kb', strict: true }));
+
+router.get('/events', (req, res) => {
+  res.status(200);
+  res.set({
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-store',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+  });
+  res.flushHeaders?.();
+  res.write('retry: 3000\n\n');
+  res.write('event: ready\ndata: {"type":"ready"}\n\n');
+  const unsubscribe = subscribeEvents(res);
+  const heartbeat = setInterval(() => {
+    try {
+      res.write(': ping\n\n');
+    } catch {
+      // ignore
+    }
+  }, 25_000);
+  heartbeat.unref?.();
+  let closed = false;
+  const cleanup = () => {
+    if (closed) return;
+    closed = true;
+    clearInterval(heartbeat);
+    unsubscribe();
+  };
+  res.on('close', cleanup);
+  res.on('error', cleanup);
+});
 
 router.get('/bootstrap', (req, res) => {
   const projects = listProjects({ status: 'all' });
   const keys = listApiKeys();
   const auditLogs = listAuditLogs(100);
+  const dueTasks = listOpenDueTasks();
   let todo = 0;
   let inProgress = 0;
   let done = 0;
@@ -52,6 +121,7 @@ router.get('/bootstrap', (req, res) => {
       projects,
       keys,
       auditLogs,
+      agenda: { tasks: dueTasks },
       stats: {
         activeProjects,
         archivedProjects,
@@ -69,8 +139,16 @@ router.get('/bootstrap', (req, res) => {
   });
 });
 
+router.get('/export', (req, res) => {
+  const payload = buildExport();
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+Z$/, 'Z');
+  res.set('Content-Disposition', `attachment; filename="noyau-export-${stamp}.json"`);
+  res.set('Content-Type', 'application/json; charset=utf-8');
+  res.send(JSON.stringify(payload, null, 2));
+});
+
 router.get('/projects/:id', (req, res) => {
-  const id = parseId(req.params.id, 'Projet');
+  const id = parseId(req.params.id, 'labels.project');
   const project = getProjectById(id);
   res.json({
     data: {
@@ -81,55 +159,68 @@ router.get('/projects/:id', (req, res) => {
   });
 });
 
+router.get('/projects/:id/activity', (req, res) => {
+  const id = parseId(req.params.id, 'labels.project');
+  getProjectById(id);
+  const { limit } = parseWith(activityQuerySchema, req.query);
+  const activity = listProjectActivity(id, limit);
+  res.json({ data: activity, meta: { count: activity.length } });
+});
+
 router.post('/projects', (req, res) => {
   const data = parseWith(projectCreateSchema, req.body ?? {});
-  res.status(201).json({ data: createProject(data) });
+  res.status(201).json({ data: createProject(data, contextFrom(req)) });
 });
 
 router.patch('/projects/:id', (req, res) => {
-  const id = parseId(req.params.id, 'Projet');
+  const id = parseId(req.params.id, 'labels.project');
   const data = parseWith(projectUpdateSchema, req.body ?? {});
-  res.json({ data: updateProject(id, data) });
+  res.json({ data: updateProject(id, data, contextFrom(req)) });
 });
 
 router.post('/projects/:id/tasks', (req, res) => {
-  const projectId = parseId(req.params.id, 'Projet');
+  const projectId = parseId(req.params.id, 'labels.project');
   const data = parseWith(taskCreateSchema, req.body ?? {});
-  res.status(201).json({ data: createTask(projectId, data) });
+  res.status(201).json({ data: createTask(projectId, data, contextFrom(req)) });
 });
 
 router.patch('/tasks/:id', (req, res) => {
-  const id = parseId(req.params.id, 'Tâche');
+  const id = parseId(req.params.id, 'labels.task');
   const data = parseWith(taskUpdateSchema, req.body ?? {});
-  res.json({ data: updateTask(id, data) });
+  res.json({ data: updateTask(id, data, contextFrom(req)) });
 });
 
 router.post('/tasks/:id/move', (req, res) => {
-  const id = parseId(req.params.id, 'Tâche');
+  const id = parseId(req.params.id, 'labels.task');
   const data = parseWith(taskMoveSchema, req.body ?? {});
-  res.json({ data: moveTask(id, data) });
+  res.json({ data: moveTask(id, data, contextFrom(req)) });
 });
 
 router.delete('/tasks/:id', (req, res) => {
-  const id = parseId(req.params.id, 'Tâche');
-  res.json({ data: deleteTask(id) });
+  const id = parseId(req.params.id, 'labels.task');
+  res.json({ data: deleteTask(id, contextFrom(req)) });
 });
 
 router.post('/projects/:id/notes', (req, res) => {
-  const projectId = parseId(req.params.id, 'Projet');
+  const projectId = parseId(req.params.id, 'labels.project');
   const data = parseWith(noteCreateSchema, req.body ?? {});
-  res.status(201).json({ data: createNote(projectId, data) });
+  res.status(201).json({ data: createNote(projectId, data, contextFrom(req)) });
 });
 
 router.patch('/notes/:id', (req, res) => {
-  const id = parseId(req.params.id, 'Note');
+  const id = parseId(req.params.id, 'labels.note');
   const data = parseWith(noteUpdateSchema, req.body ?? {});
-  res.json({ data: updateNote(id, data) });
+  res.json({ data: updateNote(id, data, contextFrom(req)) });
 });
 
 router.delete('/notes/:id', (req, res) => {
-  const id = parseId(req.params.id, 'Note');
-  res.json({ data: deleteNote(id) });
+  const id = parseId(req.params.id, 'labels.note');
+  res.json({ data: deleteNote(id, contextFrom(req)) });
+});
+
+router.post('/activity/:id/undo', (req, res) => {
+  const id = parseId(req.params.id, 'labels.action');
+  res.json({ data: undoActivity(id) });
 });
 
 router.post('/keys', (req, res) => {
@@ -138,7 +229,7 @@ router.post('/keys', (req, res) => {
 });
 
 router.delete('/keys/:id', (req, res) => {
-  const id = parseId(req.params.id, 'Clé API');
+  const id = parseId(req.params.id, 'labels.apiKey');
   res.json({ data: revokeApiKey(id) });
 });
 
@@ -152,7 +243,7 @@ router.get('/search', (req, res) => {
 });
 
 router.use((req, res, next) => {
-  next(new AppError(404, 'not_found', 'Route inconnue.'));
+  next(new AppError(404, 'not_found', t('errors.routeUnknown')));
 });
 
 export default router;

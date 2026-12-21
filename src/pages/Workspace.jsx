@@ -15,13 +15,16 @@ import {
   relativeTime,
   stripProtocol,
 } from '../lib/format.js';
+import { useI18n } from '../lib/i18n.jsx';
 import ProjectFormModal from '../components/ProjectFormModal.jsx';
 import TaskBoard from '../components/TaskBoard.jsx';
 import NotesPanel from '../components/NotesPanel.jsx';
+import ActivityPanel from '../components/ActivityPanel.jsx';
 import { ProgressBar, StatusTag } from '../components/ui.jsx';
 import { useToast } from '../components/Toast.jsx';
 
-export default function Workspace({ refreshBootstrap, onAuthLost }) {
+export default function Workspace({ refreshBootstrap, onAuthLost, user, liveRevision }) {
+  const { t, lang } = useI18n();
   const params = useParams();
   const rawId = Number(params.projectId);
   const validId = Number.isInteger(rawId) && rawId > 0;
@@ -31,15 +34,17 @@ export default function Workspace({ refreshBootstrap, onAuthLost }) {
   const [error, setError] = useState('');
   const [editOpen, setEditOpen] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const [dataRevision, setDataRevision] = useState(0);
   const { push } = useToast();
 
-  const tab = searchParams.get('tab') === 'notes' ? 'notes' : 'tasks';
+  const rawTab = searchParams.get('tab');
+  const tab = rawTab === 'notes' ? 'notes' : rawTab === 'activity' ? 'activity' : 'tasks';
   const focusId = Number(searchParams.get('focus')) || null;
 
   const load = useCallback(async (signal) => {
     if (!validId) {
       setData(null);
-      setError('Projet introuvable.');
+      setError(t('workspace.notFound'));
       setLoading(false);
       return;
     }
@@ -59,7 +64,7 @@ export default function Workspace({ refreshBootstrap, onAuthLost }) {
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, [rawId, validId, onAuthLost]);
+  }, [rawId, validId, onAuthLost, t]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -71,6 +76,32 @@ export default function Workspace({ refreshBootstrap, onAuthLost }) {
     if (data?.project) document.title = `${data.project.name} — NOYAU`;
   }, [data?.project?.name]);
 
+  // Silent refresh on live events (agent write, other tab, or local mutation).
+  useEffect(() => {
+    if (!liveRevision || !validId) return undefined;
+    let cancelled = false;
+    (async () => {
+      try {
+        const result = await api(`/api/app/projects/${rawId}`);
+        if (cancelled) return;
+        setData(result);
+        setError('');
+        setDataRevision((value) => value + 1);
+      } catch (liveError) {
+        if (cancelled) return;
+        if (isAuthError(liveError)) {
+          onAuthLost(liveError);
+          return;
+        }
+        if (liveError?.status === 404) {
+          setData(null);
+          setError(liveError.message || t('workspace.notFound'));
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [liveRevision, rawId, validId, onAuthLost, t]);
+
   const refreshProject = useCallback(async () => {
     const result = await api(`/api/app/projects/${rawId}`);
     setData(result);
@@ -80,6 +111,7 @@ export default function Workspace({ refreshBootstrap, onAuthLost }) {
     try {
       await refreshProject();
       await refreshBootstrap();
+      setDataRevision((value) => value + 1);
       if (message) push(message);
     } catch (refreshError) {
       if (isAuthError(refreshError)) {
@@ -93,11 +125,11 @@ export default function Workspace({ refreshBootstrap, onAuthLost }) {
   const setTab = (nextTab) => {
     if (nextTab === tab) {
       if (searchParams.has('focus')) {
-        setSearchParams(nextTab === 'notes' ? { tab: 'notes' } : {}, { replace: true });
+        setSearchParams(nextTab === 'tasks' ? {} : { tab: nextTab }, { replace: true });
       }
       return;
     }
-    setSearchParams(nextTab === 'notes' ? { tab: 'notes' } : {}, { replace: true });
+    setSearchParams(nextTab === 'tasks' ? {} : { tab: nextTab }, { replace: true });
   };
 
   const toggleArchive = async () => {
@@ -109,7 +141,7 @@ export default function Workspace({ refreshBootstrap, onAuthLost }) {
       await api(`/api/app/projects/${project.id}`, { method: 'PATCH', body: { status: nextStatus } });
       await refreshProject();
       await refreshBootstrap();
-      push(nextStatus === 'ARCHIVED' ? 'Projet archivé.' : 'Projet restauré.');
+      push(nextStatus === 'ARCHIVED' ? t('workspace.archivedToast') : t('workspace.restoredToast'));
     } catch (archiveError) {
       if (isAuthError(archiveError)) {
         onAuthLost(archiveError);
@@ -125,14 +157,14 @@ export default function Workspace({ refreshBootstrap, onAuthLost }) {
     return (
       <div className="page">
         <div className="page-kicker">
-          <Link to="/" className="kicker-link"><ArrowLeft size={12} aria-hidden="true" /> PROJETS</Link>
+          <Link to="/" className="kicker-link"><ArrowLeft size={12} aria-hidden="true" /> {t('workspace.kickerProjects')}</Link>
           <span>/</span>
-          <span>CHARGEMENT</span>
+          <span>{t('workspace.kickerLoading')}</span>
         </div>
         <div className="state-block" role="status">
           <span className="state-code" aria-hidden="true">···</span>
-          <strong>Chargement du projet</strong>
-          <p>Lecture des tâches et des infos.</p>
+          <strong>{t('workspace.loadingTitle')}</strong>
+          <p>{t('workspace.loadingText')}</p>
         </div>
       </div>
     );
@@ -142,17 +174,17 @@ export default function Workspace({ refreshBootstrap, onAuthLost }) {
     return (
       <div className="page">
         <div className="page-kicker">
-          <Link to="/" className="kicker-link"><ArrowLeft size={12} aria-hidden="true" /> PROJETS</Link>
+          <Link to="/" className="kicker-link"><ArrowLeft size={12} aria-hidden="true" /> {t('workspace.kickerProjects')}</Link>
           <span>/</span>
-          <span>ERREUR</span>
+          <span>{t('workspace.kickerError')}</span>
         </div>
         <div className="state-block" role="alert">
           <span className="state-code" aria-hidden="true">404</span>
-          <strong>{error || 'Projet introuvable.'}</strong>
-          <p>Le projet n’existe pas ou n’est plus accessible.</p>
+          <strong>{error || t('workspace.notFound')}</strong>
+          <p>{t('workspace.errorText')}</p>
           <div className="state-actions">
-            <Link to="/" className="btn btn-primary">Retour aux projets</Link>
-            {validId && <button type="button" className="btn btn-ghost" onClick={() => load()}>Réessayer</button>}
+            <Link to="/" className="btn btn-primary">{t('workspace.back')}</Link>
+            {validId && <button type="button" className="btn btn-ghost" onClick={() => load()}>{t('common.retry')}</button>}
           </div>
         </div>
       </div>
@@ -174,42 +206,42 @@ export default function Workspace({ refreshBootstrap, onAuthLost }) {
   return (
     <div className="page workspace">
       <div className="page-kicker">
-        <Link to="/" className="kicker-link"><ArrowLeft size={12} aria-hidden="true" /> PROJETS</Link>
+        <Link to="/" className="kicker-link"><ArrowLeft size={12} aria-hidden="true" /> {t('workspace.kickerProjects')}</Link>
         <span>/</span>
         <span>P—{pad2(project.id)}</span>
         <span>/</span>
-        <span>{archived ? 'ARCHIVÉ' : 'ACTIF'}</span>
+        <span>{archived ? t('status.archived') : t('status.active')}</span>
       </div>
 
       <section className="workspace-head">
         <div className="workspace-main">
           <div className="workspace-tags">
-            <StatusTag status={project.status}>{archived ? 'ARCHIVÉ' : 'ACTIF'}</StatusTag>
+            <StatusTag status={project.status}>{archived ? t('status.archived') : t('status.active')}</StatusTag>
             <span className="mono workspace-slug">/{project.slug}</span>
           </div>
           <h1>{project.name}</h1>
           <p className="workspace-desc">
-            {project.description || 'Aucune description. Ajoutez le contexte pour vous et pour vos agents.'}
+            {project.description || t('workspace.descriptionEmpty')}
           </p>
           <div className="workspace-actions">
             <button type="button" className="btn btn-ghost" onClick={() => setEditOpen(true)}>
               <Pencil size={14} aria-hidden="true" />
-              <span>Modifier</span>
+              <span>{t('common.edit')}</span>
             </button>
             <button type="button" className="btn btn-ghost" onClick={toggleArchive} disabled={archiving}>
               {archived ? <RotateCcw size={14} aria-hidden="true" /> : <Archive size={14} aria-hidden="true" />}
-              <span>{archiving ? 'Enregistrement…' : archived ? 'Restaurer' : 'Archiver'}</span>
+              <span>{archiving ? t('workspace.saving') : archived ? t('workspace.restore') : t('workspace.archive')}</span>
             </button>
           </div>
         </div>
 
-        <aside className="project-facts" aria-label="Repères du projet">
+        <aside className="project-facts" aria-label={t('workspace.factsAria')}>
           <div className="fact-row">
-            <span className="fact-label">PORT</span>
+            <span className="fact-label">{t('workspace.port')}</span>
             <span className="fact-value mono">{project.port ? `:${project.port}` : '—'}</span>
           </div>
           <div className="fact-row">
-            <span className="fact-label">URL LOCALE</span>
+            <span className="fact-label">{t('workspace.localUrl')}</span>
             {project.localUrl ? (
               <a className="fact-link mono" href={project.localUrl} target="_blank" rel="noopener noreferrer">
                 <span>{stripProtocol(project.localUrl)}</span>
@@ -220,7 +252,7 @@ export default function Workspace({ refreshBootstrap, onAuthLost }) {
             )}
           </div>
           <div className="fact-row">
-            <span className="fact-label">DÉPÔT</span>
+            <span className="fact-label">{t('workspace.repo')}</span>
             {project.repoUrl ? (
               <a className="fact-link mono" href={project.repoUrl} target="_blank" rel="noopener noreferrer">
                 <span>{stripProtocol(project.repoUrl)}</span>
@@ -231,7 +263,7 @@ export default function Workspace({ refreshBootstrap, onAuthLost }) {
             )}
           </div>
           <div className="fact-row">
-            <span className="fact-label">STACK</span>
+            <span className="fact-label">{t('workspace.stack')}</span>
             <div className="tech-list fact-tech">
               {project.stack.length > 0
                 ? project.stack.map((tech) => <span key={tech} className="tech-chip">{tech}</span>)
@@ -240,10 +272,10 @@ export default function Workspace({ refreshBootstrap, onAuthLost }) {
           </div>
           <div className="fact-progress">
             <div className="fact-progress-head">
-              <span className="fact-label">AVANCEMENT</span>
+              <span className="fact-label">{t('workspace.progress')}</span>
               <span className="mono"><strong>{done}</strong>/{total} · {visiblePercent}%</span>
             </div>
-            <ProgressBar value={visiblePercent} label="Avancement des tâches" />
+            <ProgressBar value={visiblePercent} label={t('workspace.progressAria')} />
           </div>
         </aside>
       </section>
@@ -252,12 +284,16 @@ export default function Workspace({ refreshBootstrap, onAuthLost }) {
         <div className="archive-banner" role="status">
           <Archive size={15} aria-hidden="true" />
           <span>
-            Projet archivé{project.archivedAt ? ` le ${formatDate(project.archivedAt)}` : ''}. Il reste consultable et modifiable ; restaurez-le pour le réafficher dans les projets actifs.
+            {t('workspace.archiveBanner', {
+              when: project.archivedAt
+                ? t('workspace.archiveBannerWhen', { date: formatDate(project.archivedAt, lang) })
+                : '',
+            })}
           </span>
         </div>
       )}
 
-      <div className="workspace-tabs" role="tablist" aria-label="Vues du projet">
+      <div className="workspace-tabs" role="tablist" aria-label={t('workspace.tabsAria')}>
         <button
           type="button"
           role="tab"
@@ -266,7 +302,7 @@ export default function Workspace({ refreshBootstrap, onAuthLost }) {
           onClick={() => setTab('tasks')}
         >
           <span className="workspace-tab-idx">01</span>
-          <span>Tableau des tâches</span>
+          <span>{t('workspace.tabTasks')}</span>
           <span className="workspace-tab-count">{pad2(tasks.length)}</span>
         </button>
         <button
@@ -277,13 +313,23 @@ export default function Workspace({ refreshBootstrap, onAuthLost }) {
           onClick={() => setTab('notes')}
         >
           <span className="workspace-tab-idx">02</span>
-          <span>Infos & notes</span>
+          <span>{t('workspace.tabNotes')}</span>
           <span className="workspace-tab-count">{pad2(notes.length)}</span>
         </button>
-        <span className="workspace-tabs-note mono">MAJ {relativeTime(project.updatedAt).toUpperCase()}</span>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === 'activity'}
+          className={`workspace-tab ${tab === 'activity' ? 'is-active' : ''}`}
+          onClick={() => setTab('activity')}
+        >
+          <span className="workspace-tab-idx">03</span>
+          <span>{t('workspace.tabActivity')}</span>
+        </button>
+        <span className="workspace-tabs-note mono">{t('workspace.updatedAt', { time: relativeTime(project.updatedAt, lang).toUpperCase() })}</span>
       </div>
 
-      {tab === 'tasks' ? (
+      {tab === 'tasks' && (
         <TaskBoard
           key="tasks"
           project={project}
@@ -292,7 +338,8 @@ export default function Workspace({ refreshBootstrap, onAuthLost }) {
           onAuthLost={onAuthLost}
           focusId={focusId}
         />
-      ) : (
+      )}
+      {tab === 'notes' && (
         <NotesPanel
           key="notes"
           project={project}
@@ -300,6 +347,16 @@ export default function Workspace({ refreshBootstrap, onAuthLost }) {
           onChanged={handleChanged}
           onAuthLost={onAuthLost}
           focusId={focusId}
+        />
+      )}
+      {tab === 'activity' && (
+        <ActivityPanel
+          key="activity"
+          project={project}
+          user={user}
+          refreshKey={dataRevision}
+          onChanged={handleChanged}
+          onAuthLost={onAuthLost}
         />
       )}
 

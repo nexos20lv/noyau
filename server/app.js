@@ -6,7 +6,9 @@ import helmet from 'helmet';
 import { ZodError } from 'zod';
 import { config } from './config.js';
 import { AppError, errorBody } from './errors.js';
+import { languageMiddleware, t } from './i18n.js';
 import { auditApiCalls, apiCors } from './middleware.js';
+import { changeEvents } from './services/events.js';
 import { zodDetails } from './validate.js';
 import authRouter from './routes/auth.js';
 import appRouter from './routes/app.js';
@@ -16,6 +18,7 @@ export function createApp() {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', config.trustProxy);
+  app.use(languageMiddleware);
 
   app.use(
     helmet({
@@ -59,13 +62,13 @@ export function createApp() {
   });
 
   app.use('/api/auth', authRouter);
-  app.use('/api/app', appRouter);
+  app.use('/api/app', changeEvents, appRouter);
 
   // Audit wraps CORS and auth so rejected calls are logged too.
-  app.use('/api/v1', auditApiCalls, apiCors, apiV1Router);
+  app.use('/api/v1', auditApiCalls, apiCors, changeEvents, apiV1Router);
 
   app.use('/api', (req, res, next) => {
-    next(new AppError(404, 'not_found', 'Route API inconnue.'));
+    next(new AppError(404, 'not_found', t('errors.routeApi')));
   });
 
   const distDir = path.resolve(process.cwd(), 'dist');
@@ -85,13 +88,13 @@ export function createApp() {
   // SPA fallback: only public static shell, never project data.
   app.use((req, res, next) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') {
-      return next(new AppError(404, 'not_found', 'Route inconnue.'));
+      return next(new AppError(404, 'not_found', t('errors.routeUnknown')));
     }
     if (!fs.existsSync(indexFile)) {
       return res
         .status(503)
         .type('text/plain; charset=utf-8')
-        .send('Frontend non compilé. Exécutez « npm run build » puis redémarrez.');
+        .send(t('errors.frontendNotBuilt'));
     }
     res.setHeader('Cache-Control', 'no-cache');
     // Relative path + root avoids dotfile checks on the absolute workspace path.
@@ -104,7 +107,7 @@ export function createApp() {
     if (res.headersSent) return next(err);
     let status = 500;
     let code = 'internal_error';
-    let message = 'Erreur interne du serveur.';
+    let message = t('errors.internal');
     let details;
 
     if (err instanceof AppError) {
@@ -115,24 +118,24 @@ export function createApp() {
     } else if (err instanceof ZodError) {
       status = 422;
       code = 'validation_error';
-      message = 'Données invalides.';
+      message = t('errors.validation');
       details = zodDetails(err);
     } else if (err?.type === 'entity.too.large' || err?.status === 413) {
       status = 413;
       code = 'payload_too_large';
-      message = 'Corps de requête trop volumineux.';
+      message = t('errors.payloadTooLarge');
     } else if (err?.type === 'entity.parse.failed' || (err instanceof SyntaxError && err?.status === 400)) {
       status = 400;
       code = 'invalid_json';
-      message = 'JSON invalide.';
+      message = t('errors.invalidJson');
     } else if (err?.type === 'charset.unsupported' || err?.type === 'encoding.unsupported' || err?.status === 415) {
       status = 415;
       code = 'unsupported_media_type';
-      message = 'Encodage non pris en charge.';
+      message = t('errors.unsupportedEncoding');
     } else if (typeof err?.code === 'string' && err.code.startsWith('SQLITE_CONSTRAINT')) {
       status = 409;
       code = 'constraint_violation';
-      message = 'Opération en conflit avec les données existantes.';
+      message = t('errors.constraint');
     } else {
       console.error('[erreur]', err);
     }

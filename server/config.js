@@ -78,6 +78,7 @@ export const config = {
   },
   apiCorsOrigins: new Set(listFromEnv(process.env.API_CORS_ORIGINS).map(normalizeOrigin).filter(Boolean)),
   auditMaxRows: 2000,
+  activityMaxRows: 5000,
 };
 
 export const configWarnings = [];

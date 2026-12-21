@@ -8,14 +8,16 @@ import {
 } from 'lucide-react';
 import { api, describeError, isAuthError } from '../lib/api.js';
 import {
-  SCOPE_META,
+  ALL_SCOPES,
   formatDate,
   formatDateTime,
   formatStamp,
+  getScopeMeta,
   pad2,
   relativeTime,
   truncate,
 } from '../lib/format.js';
+import { useI18n } from '../lib/i18n.jsx';
 import {
   CopyButton,
   EmptyBlock,
@@ -25,53 +27,66 @@ import {
 } from '../components/ui.jsx';
 import { useToast } from '../components/Toast.jsx';
 
-const SCOPES = Object.keys(SCOPE_META);
-const RESOURCE_GROUPS = [
-  { key: 'projects', index: '01', label: 'Projets', read: 'projects:read', write: 'projects:write' },
-  { key: 'tasks', index: '02', label: 'Tâches', read: 'tasks:read', write: 'tasks:write' },
-  { key: 'notes', index: '03', label: 'Notes', read: 'notes:read', write: 'notes:write' },
-];
+const SCOPES = ALL_SCOPES;
 const EXPIRY_OPTIONS = [
-  { value: '7', label: '7 jours' },
-  { value: '30', label: '30 jours' },
-  { value: '90', label: '90 jours' },
-  { value: '365', label: '1 an' },
-  { value: 'never', label: 'Jamais' },
+  { value: '7', labelKey: 'keyModal.expiry7' },
+  { value: '30', labelKey: 'keyModal.expiry30' },
+  { value: '90', labelKey: 'keyModal.expiry90' },
+  { value: '365', labelKey: 'keyModal.expiry365' },
+  { value: 'never', labelKey: 'keyModal.expiryNever' },
 ];
 
 const ENDPOINTS = [
-  { method: 'GET', route: '/me', scope: 'aucun', role: 'Identité de la clé — nom, préfixe, scopes, dates' },
-  { method: 'GET', route: '/projects', scope: 'projects:read', role: 'Lister — filtres status (active, archived, all) et q' },
-  { method: 'POST', route: '/projects', scope: 'projects:write', role: 'Créer un projet' },
-  { method: 'GET', route: '/projects/:ref', scope: 'projects:read', role: 'Lire un projet (id ou slug)' },
-  { method: 'PATCH', route: '/projects/:ref', scope: 'projects:write', role: 'Modifier, archiver ou restaurer (status)' },
-  { method: 'GET', route: '/projects/:ref/tasks', scope: 'tasks:read', role: 'Lister les tâches — filtre status' },
-  { method: 'POST', route: '/projects/:ref/tasks', scope: 'tasks:write', role: 'Créer une tâche (title, priority, status, details)' },
-  { method: 'PATCH', route: '/projects/:ref/tasks/:id', scope: 'tasks:write', role: 'Modifier une tâche' },
-  { method: 'POST', route: '/projects/:ref/tasks/:id/move', scope: 'tasks:write', role: 'Déplacer — { status, position? }' },
-  { method: 'DELETE', route: '/projects/:ref/tasks/:id', scope: 'tasks:write', role: 'Supprimer une tâche' },
-  { method: 'GET', route: '/projects/:ref/notes', scope: 'notes:read', role: 'Lister les infos — filtre kind' },
-  { method: 'POST', route: '/projects/:ref/notes', scope: 'notes:write', role: 'Ajouter une info ou une note' },
-  { method: 'PATCH', route: '/projects/:ref/notes/:id', scope: 'notes:write', role: 'Modifier une info' },
-  { method: 'DELETE', route: '/projects/:ref/notes/:id', scope: 'notes:write', role: 'Supprimer une info' },
-  { method: 'GET', route: '/sync', scope: 'lecture', role: 'Snapshot complet des sections autorisées' },
-  { method: 'POST', route: '/sync', scope: 'écriture', role: 'Lot atomique projects / tasks / notes + snapshot optionnel' },
+  { method: 'GET', route: '/me', scope: null, role: 'me' },
+  { method: 'GET', route: '/projects', scope: 'projects:read', role: 'projectsList' },
+  { method: 'POST', route: '/projects', scope: 'projects:write', role: 'projectsCreate' },
+  { method: 'GET', route: '/projects/:ref', scope: 'projects:read', role: 'projectGet' },
+  { method: 'PATCH', route: '/projects/:ref', scope: 'projects:write', role: 'projectPatch' },
+  { method: 'GET', route: '/projects/:ref/tasks', scope: 'tasks:read', role: 'tasksList' },
+  { method: 'POST', route: '/projects/:ref/tasks', scope: 'tasks:write', role: 'taskCreate' },
+  { method: 'PATCH', route: '/projects/:ref/tasks/:id', scope: 'tasks:write', role: 'taskPatch' },
+  { method: 'POST', route: '/projects/:ref/tasks/:id/move', scope: 'tasks:write', role: 'taskMove' },
+  { method: 'DELETE', route: '/projects/:ref/tasks/:id', scope: 'tasks:write', role: 'taskDelete' },
+  { method: 'GET', route: '/projects/:ref/notes', scope: 'notes:read', role: 'notesList' },
+  { method: 'POST', route: '/projects/:ref/notes', scope: 'notes:write', role: 'noteCreate' },
+  { method: 'PATCH', route: '/projects/:ref/notes/:id', scope: 'notes:write', role: 'notePatch' },
+  { method: 'DELETE', route: '/projects/:ref/notes/:id', scope: 'notes:write', role: 'noteDelete' },
+  { method: 'GET', route: '/projects/:ref/activity', scope: 'read', role: 'activity' },
+  { method: 'GET', route: '/sync', scope: 'read', role: 'syncGet' },
+  { method: 'POST', route: '/sync', scope: 'write', role: 'syncPost' },
 ];
 
 const EXAMPLE_TABS = [
-  { key: 'list', label: 'Lister' },
-  { key: 'create', label: 'Créer' },
-  { key: 'move', label: 'Déplacer' },
-  { key: 'sync', label: 'Sync' },
+  { key: 'list', labelKey: 'apiAccess.exampleList' },
+  { key: 'create', labelKey: 'apiAccess.exampleCreate' },
+  { key: 'move', labelKey: 'apiAccess.exampleMove' },
+  { key: 'sync', labelKey: 'apiAccess.exampleSync' },
 ];
 
+function RichText({ text }) {
+  const parts = String(text).split(/(\[\[[^\]]+\]\])/g);
+  return parts.map((part, index) => (
+    part.startsWith('[[') && part.endsWith(']]')
+      ? <code key={index}>{part.slice(2, -2)}</code>
+      : part
+  ));
+}
+
 function KeyModal({ onClose, onCreated, onAuthLost }) {
+  const { t } = useI18n();
+  const scopeMeta = getScopeMeta(t);
   const [name, setName] = useState('');
   const [selected, setSelected] = useState(() => new Set(SCOPES));
   const [expiry, setExpiry] = useState('90');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const formId = 'key-create-form';
+
+  const resourceGroups = [
+    { key: 'projects', index: '01', label: t('scopes.projects.group'), read: 'projects:read', write: 'projects:write' },
+    { key: 'tasks', index: '02', label: t('scopes.tasks.group'), read: 'tasks:read', write: 'tasks:write' },
+    { key: 'notes', index: '03', label: t('scopes.notes.group'), read: 'notes:read', write: 'notes:write' },
+  ];
 
   const toggleScope = (scope) => {
     setSelected((current) => {
@@ -87,11 +102,11 @@ function KeyModal({ onClose, onCreated, onAuthLost }) {
     setError('');
     const cleanName = name.trim();
     if (!cleanName) {
-      setError('Donnez un nom à cette clé pour savoir qui l’utilise.');
+      setError(t('keyModal.errName'));
       return;
     }
     if (selected.size === 0) {
-      setError('Sélectionnez au moins un scope.');
+      setError(t('keyModal.errScopes'));
       return;
     }
     setBusy(true);
@@ -119,15 +134,15 @@ function KeyModal({ onClose, onCreated, onAuthLost }) {
 
   return (
     <Modal
-      kicker="CLÉ API / NOUVELLE"
-      title="Générer une clé"
+      kicker={t('keyModal.kicker')}
+      title={t('keyModal.title')}
       size="lg"
       onClose={onClose}
       footer={(
         <div className="modal-foot-actions">
-          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>Annuler</button>
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>{t('common.cancel')}</button>
           <button type="submit" form={formId} className="btn btn-primary" disabled={busy}>
-            {busy ? 'Génération…' : 'Générer la clé'}
+            {busy ? t('keyModal.generating') : t('keyModal.generate')}
           </button>
         </div>
       )}
@@ -137,20 +152,20 @@ function KeyModal({ onClose, onCreated, onAuthLost }) {
 
         <div className="form-grid form-grid-expiry">
           <label className="field">
-            <span className="field-label">Nom de la clé <em>*</em></span>
+            <span className="field-label">{t('keyModal.nameLabel')} <em>*</em></span>
             <input
               type="text"
               value={name}
               onChange={(event) => setName(event.target.value)}
               maxLength={60}
-              placeholder="Ex. Agent Claude — pilotage quotidien"
+              placeholder={t('keyModal.namePlaceholder')}
               autoFocus
               disabled={busy}
             />
           </label>
           <div className="field">
-            <span className="field-label">Expiration</span>
-            <div className="expiry-options" role="group" aria-label="Expiration">
+            <span className="field-label">{t('keyModal.expiryLabel')}</span>
+            <div className="expiry-options" role="group" aria-label={t('keyModal.expiryLabel')}>
               {EXPIRY_OPTIONS.map((option) => (
                 <button
                   key={option.value}
@@ -160,7 +175,7 @@ function KeyModal({ onClose, onCreated, onAuthLost }) {
                   onClick={() => setExpiry(option.value)}
                   disabled={busy}
                 >
-                  {option.label}
+                  {t(option.labelKey)}
                 </button>
               ))}
             </div>
@@ -169,16 +184,16 @@ function KeyModal({ onClose, onCreated, onAuthLost }) {
 
         <div className="field">
           <div className="scope-head">
-            <span className="field-label">Scopes <em>*</em></span>
+            <span className="field-label">{t('keyModal.scopesLabel')} <em>*</em></span>
             <div className="scope-quick">
-              <button type="button" className="text-btn" onClick={() => setSelected(new Set(SCOPES))} disabled={busy}>Tout cocher</button>
-              <button type="button" className="text-btn" onClick={() => setSelected(new Set(['projects:read', 'tasks:read', 'notes:read']))} disabled={busy}>Lecture seule</button>
-              <button type="button" className="text-btn" onClick={() => setSelected(new Set())} disabled={busy}>Tout retirer</button>
+              <button type="button" className="text-btn" onClick={() => setSelected(new Set(SCOPES))} disabled={busy}>{t('keyModal.selectAll')}</button>
+              <button type="button" className="text-btn" onClick={() => setSelected(new Set(['projects:read', 'tasks:read', 'notes:read']))} disabled={busy}>{t('keyModal.readOnly')}</button>
+              <button type="button" className="text-btn" onClick={() => setSelected(new Set())} disabled={busy}>{t('keyModal.clearAll')}</button>
             </div>
           </div>
 
           <div className="scope-groups">
-            {RESOURCE_GROUPS.map((group) => (
+            {resourceGroups.map((group) => (
               <div key={group.key} className="scope-group">
                 <div className="scope-group-title">
                   <span className="mono">{group.index}</span>
@@ -186,7 +201,7 @@ function KeyModal({ onClose, onCreated, onAuthLost }) {
                 </div>
                 <div className="scope-group-options">
                   {[group.read, group.write].map((scope) => {
-                    const meta = SCOPE_META[scope];
+                    const meta = scopeMeta[scope];
                     const active = selected.has(scope);
                     return (
                       <button
@@ -214,8 +229,7 @@ function KeyModal({ onClose, onCreated, onAuthLost }) {
         <div className="key-security-note">
           <ShieldCheck size={16} aria-hidden="true" />
           <p>
-            Le token complet est affiché <strong>une seule fois</strong>. Seul un hash scrypt est stocké en base.
-            Une clé révoquée est refusée immédiatement.
+            {t('keyModal.securityBefore')}<strong>{t('keyModal.securityOnce')}</strong>{t('keyModal.securityAfter')}
           </p>
         </div>
       </form>
@@ -238,6 +252,7 @@ function AuditKey({ log, keysById }) {
 }
 
 export default function ApiAccess({ bootstrap, refreshBootstrap, onAuthLost }) {
+  const { t, lang } = useI18n();
   const { push } = useToast();
   const [keyModalOpen, setKeyModalOpen] = useState(false);
   const [secret, setSecret] = useState(null);
@@ -260,11 +275,11 @@ export default function ApiAccess({ bootstrap, refreshBootstrap, onAuthLost }) {
   const rateMax = bootstrap.api?.rateLimitMax ?? 120;
   const rateWindowMs = bootstrap.api?.rateLimitWindowMs ?? 60000;
   const rateLabel = rateWindowMs === 60000
-    ? `${rateMax} req/min`
-    : `${rateMax} req/${Math.round(rateWindowMs / 1000)} s`;
+    ? t('apiAccess.rateMin', { max: rateMax })
+    : t('apiAccess.rateSec', { max: rateMax, seconds: Math.round(rateWindowMs / 1000) });
   const sampleSlug = bootstrap.projects.find((project) => project.status === 'ACTIVE')?.slug
     || bootstrap.projects[0]?.slug
-    || 'mon-projet';
+    || t('apiAccess.sampleSlug');
 
   const snippets = useMemo(() => ({
     list: `export NOYAU_URL="${origin}"
@@ -278,7 +293,7 @@ export NOYAU_KEY="nyu_..."
 curl -s -X POST "$NOYAU_URL/api/v1/projects/${sampleSlug}/tasks" \\
   -H "Authorization: Bearer $NOYAU_KEY" \\
   -H "Content-Type: application/json" \\
-  -d '{"title":"Ajouter le filtre plage horaire","priority":"HIGH","status":"TODO"}'`,
+  -d '{"title":"${t('apiAccess.snippetCreateTitle')}","priority":"HIGH","status":"TODO","dueDate":"2026-12-31"}'`,
     move: `export NOYAU_URL="${origin}"
 export NOYAU_KEY="nyu_..."
 
@@ -295,47 +310,46 @@ curl -s -X POST "$NOYAU_URL/api/v1/sync" \\
   -d '{
     "includeSnapshot": true,
     "tasks": [
-      {"op":"upsert","project":"${sampleSlug}","title":"Relire la PR #42","priority":"HIGH","status":"IN_PROGRESS"},
+      {"op":"upsert","project":"${sampleSlug}","title":"${t('apiAccess.snippetSyncTitle')}","priority":"HIGH","status":"IN_PROGRESS","dueDate":"2026-12-31"},
       {"op":"move","id":12,"status":"DONE"}
     ],
     "notes": [
       {"op":"upsert","project":"${sampleSlug}","kind":"COMMAND","title":"Tests","body":"npm test"}
     ]
   }'`,
-  }), [origin, sampleSlug]);
+  }), [origin, sampleSlug, t]);
 
-  const systemPrompt = useMemo(() => `Tu es mon copilote de développement. Tu pilotes mes projets avec l’API REST NOYAU.
+  const systemPrompt = useMemo(
+    () => t('apiAccess.systemPrompt', { origin }),
+    [t, origin],
+  );
 
-BASE : ${origin}/api/v1
-AUTH : Authorization: Bearer $NOYAU_API_KEY
-FORMAT : succès { "data": ... } ; erreurs { "error": { "code", "message" } }.
+  const mcpSnippet = useMemo(() => `{
+  "mcpServers": {
+    "noyau": {
+      "command": "node",
+      "args": ["${t('apiAccess.mcpPath')}", "mcp"],
+      "env": {
+        "NOYAU_URL": "${origin}",
+        "NOYAU_API_KEY": "nyu_..."
+      }
+    }
+  }
+}`, [origin, t]);
 
-BOUCLE DE TRAVAIL
-1. GET /sync pour lire l’état complet (projets, tâches, notes).
-2. Regroupe les modifications dans un seul POST /sync avec "includeSnapshot": true.
-3. Vérifie le snapshot final avant de répondre.
+  const cliSnippet = useMemo(() => `npm link   # ${t('apiAccess.cliComment')}
+export NOYAU_URL="${origin}"
+export NOYAU_API_KEY="nyu_..."
 
-RÈGLES
-- Projets : référence par slug ou id. Statuts ACTIVE / ARCHIVED.
-- Tâches : statuts TODO, IN_PROGRESS, DONE. Priorités LOW, MEDIUM, HIGH. Déplacer : {"op":"move","id":12,"status":"DONE"}.
-- Notes : types NOTE, CONTEXT, LINK (url obligatoire), COMMAND, PORT. Modifier : {"op":"upsert","id":7,"title":"...","body":"..."}.
-- Ne duplique jamais un élément existant : réutilise son id.
-- N’invente pas de projet : si un slug est inconnu, demande avant de créer.
-- Erreur 401, 403, 422 ou 429 : lis le message, arrête-toi, ne réessaie pas en boucle.
-- Résume chaque écriture : élément, action, statut final.`, [origin]);
-
-  const exampleCaptions = {
-    list: <>Remplacez <code>nyu_...</code> par votre clé.</>,
-    create: <>Remplacez <code>nyu_...</code> par votre clé et <code>{sampleSlug}</code> par le slug de votre projet.</>,
-    move: <>Remplacez <code>nyu_...</code> par votre clé, <code>{sampleSlug}</code> par le slug du projet et <code>12</code> par l’identifiant d’une tâche.</>,
-    sync: <>Remplacez <code>nyu_...</code> par votre clé, <code>{sampleSlug}</code> par le slug du projet et <code>12</code> par l’identifiant d’une tâche existante (sinon retirez l’opération <code>move</code>).</>,
-  };
+noyau task add ${sampleSlug} "${t('apiAccess.cliTaskTitle')}" --due 2026-12-31
+noyau today
+noyau activity ${sampleSlug}`, [origin, sampleSlug, t]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
     try {
       await refreshBootstrap();
-      push('Journal et clés actualisés.');
+      push(t('apiAccess.refreshedToast'));
     } catch (error) {
       if (isAuthError(error)) {
         onAuthLost(error);
@@ -350,7 +364,7 @@ RÈGLES
   const handleKeyCreated = async (created) => {
     setSecret(created);
     setKeyModalOpen(false);
-    push('Clé générée — copiez le secret, il ne sera plus affiché.');
+    push(t('apiAccess.keyCreatedToast'));
     try {
       await refreshBootstrap();
     } catch (error) {
@@ -368,7 +382,7 @@ RÈGLES
       await api(`/api/app/keys/${key.id}`, { method: 'DELETE' });
       setConfirmRevokeId(null);
       await refreshBootstrap();
-      push(`Clé « ${key.name} » révoquée.`);
+      push(t('apiAccess.keyRevokedToast', { name: key.name }));
     } catch (error) {
       if (isAuthError(error)) {
         onAuthLost(error);
@@ -382,48 +396,60 @@ RÈGLES
 
   const visibleLogs = auditLogs.slice(0, auditVisible);
   const activeSnippet = snippets[exampleTab];
+  const activeTab = EXAMPLE_TABS.find((item) => item.key === exampleTab) || EXAMPLE_TABS[0];
+  const activeCaption = t(`apiAccess.captions.${exampleTab}`, { sampleSlug });
+  const scopeLabel = (scope) => {
+    if (scope === null) return t('apiAccess.scopeNone');
+    if (scope === 'read') return t('apiAccess.scopeRead');
+    if (scope === 'write') return t('apiAccess.scopeWrite');
+    return scope;
+  };
+  const keyStatusLabel = (status) => {
+    if (status === 'ACTIVE') return t('apiAccess.statusActive');
+    if (status === 'REVOKED') return t('apiAccess.statusRevoked');
+    return t('apiAccess.statusExpired');
+  };
 
   return (
     <div className="page api-page">
       <div className="page-kicker">
-        <span>02 / AUTOMATISATION</span>
-        <span>API REST · V1</span>
+        <span>{t('apiAccess.kicker1')}</span>
+        <span>{t('apiAccess.kicker2')}</span>
       </div>
 
       <section className="api-hero">
         <div className="api-hero-main">
-          <span className="eyebrow">PILOTAGE À DISTANCE</span>
-          <h1>API & AGENTS<span aria-hidden="true">.</span></h1>
+          <span className="eyebrow">{t('apiAccess.heroEyebrow')}</span>
+          <h1>{t('apiAccess.heroTitle')}<span aria-hidden="true">.</span></h1>
           <p>
-            Une API REST à clé, sans cookie Google. Vos agents lisent, déplacent et documentent.
-            Chaque appel est tracé.
+            {t('apiAccess.heroText')}
           </p>
         </div>
         <dl className="api-specs">
           <div>
-            <dt>AUTH</dt>
-            <dd>Bearer · hash scrypt</dd>
+            <dt>{t('apiAccess.specAuth')}</dt>
+            <dd>{t('apiAccess.specAuthValue')}</dd>
           </div>
           <div>
-            <dt>LIMITE</dt>
-            <dd>{rateLabel} / clé</dd>
+            <dt>{t('apiAccess.specLimit')}</dt>
+            <dd>{t('apiAccess.specLimitValue', { rate: rateLabel })}</dd>
           </div>
           <div>
-            <dt>CORS</dt>
-            <dd>Verrouillé par origine</dd>
+            <dt>{t('apiAccess.specCors')}</dt>
+            <dd>{t('apiAccess.specCorsValue')}</dd>
           </div>
           <div>
-            <dt>AUDIT</dt>
-            <dd>{pad2(auditLogs.length)} appels récents</dd>
+            <dt>{t('apiAccess.specAudit')}</dt>
+            <dd>{t('apiAccess.auditRecentCalls', { count: auditLogs.length })}</dd>
           </div>
         </dl>
       </section>
 
       {secret && (
-        <section className="secret-panel" aria-label="Nouvelle clé API">
+        <section className="secret-panel" aria-label={t('apiAccess.secretAria')}>
           <div className="secret-head">
-            <span className="secret-tag"><i aria-hidden="true" /> NOUVELLE CLÉ — AFFICHÉE UNE SEULE FOIS</span>
-            <button type="button" className="icon-btn icon-btn-sm" onClick={() => setSecret(null)} aria-label="Masquer la clé">
+            <span className="secret-tag"><i aria-hidden="true" /> {t('apiAccess.secretTag')}</span>
+            <button type="button" className="icon-btn icon-btn-sm" onClick={() => setSecret(null)} aria-label={t('apiAccess.hideKey')}>
               <X size={16} aria-hidden="true" />
             </button>
           </div>
@@ -432,13 +458,13 @@ RÈGLES
             <CopyButton
               primary
               text={secret.token}
-              label="Copier la clé"
-              toastMessage="Clé API copiée."
+              label={t('apiAccess.copyKey')}
+              toastMessage={t('apiAccess.keyCopiedToast')}
             />
           </div>
           <div className="secret-foot">
-            <span><strong>{secret.key.name}</strong> · <span className="mono">{secret.key.prefix}…</span> · {secret.key.scopes.length} scope{secret.key.scopes.length > 1 ? 's' : ''}</span>
-            <span>Le secret n’est plus jamais relisible après fermeture de ce panneau. Seul son hash reste en base.</span>
+            <span><strong>{secret.key.name}</strong> · <span className="mono">{secret.key.prefix}…</span> · {t('apiAccess.scopeCount', { count: secret.key.scopes.length })}</span>
+            <span>{t('apiAccess.secretFoot')}</span>
           </div>
         </section>
       )}
@@ -446,22 +472,26 @@ RÈGLES
       <section className="panel keys-panel">
         <div className="panel-head">
           <div>
-            <span className="eyebrow">CLÉS D’ACCÈS</span>
-            <h2>Identifiants agents</h2>
+            <span className="eyebrow">{t('apiAccess.keysEyebrow')}</span>
+            <h2>{t('apiAccess.keysTitle')}</h2>
           </div>
           <div className="panel-head-actions">
-            <span className="panel-meta mono">{pad2(stats.activeKeys)} ACTIVE{stats.activeKeys > 1 ? 'S' : ''} / {pad2(keys.length)} ÉMISE{keys.length > 1 ? 'S' : ''}</span>
+            <span className="panel-meta mono">
+              {t('apiAccess.keysMetaActive', { count: stats.activeKeys, padded: pad2(stats.activeKeys) })}
+              {' / '}
+              {t('apiAccess.keysMetaIssued', { count: keys.length, padded: pad2(keys.length) })}
+            </span>
             <button type="button" className="btn btn-primary" onClick={() => setKeyModalOpen(true)}>
               <Plus size={16} aria-hidden="true" />
-              <span>Générer une clé</span>
+              <span>{t('apiAccess.generateKey')}</span>
             </button>
           </div>
         </div>
 
         {keys.length === 0 ? (
           <div className="panel-pad">
-            <EmptyBlock index="00" title="Aucune clé API pour l’instant.">
-              Générez une clé scopée pour connecter un agent. Le secret s’affiche une seule fois ; la clé reste révocable à tout moment.
+            <EmptyBlock index="00" title={t('apiAccess.emptyKeysTitle')}>
+              {t('apiAccess.emptyKeysText')}
             </EmptyBlock>
           </div>
         ) : (
@@ -469,55 +499,55 @@ RÈGLES
             <table className="data-table keys-table">
               <thead>
                 <tr>
-                  <th>Clé</th>
-                  <th>Scopes</th>
-                  <th>Expiration</th>
-                  <th>Dernier appel</th>
-                  <th>Statut</th>
-                  <th className="align-right">Action</th>
+                  <th>{t('apiAccess.thKey')}</th>
+                  <th>{t('apiAccess.thScopes')}</th>
+                  <th>{t('apiAccess.thExpiry')}</th>
+                  <th>{t('apiAccess.thLastCall')}</th>
+                  <th>{t('apiAccess.thStatus')}</th>
+                  <th className="align-right">{t('apiAccess.thAction')}</th>
                 </tr>
               </thead>
               <tbody>
                 {keys.map((key) => (
                   <tr key={key.id}>
-                    <td data-label="Clé">
+                    <td data-label={t('apiAccess.thKey')}>
                       <div className="key-name-cell">
                         <strong>{key.name}</strong>
                         <span className="mono">{key.prefix}…</span>
                       </div>
                     </td>
-                    <td data-label="Scopes">
+                    <td data-label={t('apiAccess.thScopes')}>
                       <div className="scope-chips">
                         {key.scopes.map((scope) => (
                           <span key={scope} className="scope-chip">{scope}</span>
                         ))}
                       </div>
                     </td>
-                    <td data-label="Expiration">
-                      <span className="nowrap">{key.expiresAt ? formatDate(key.expiresAt) : 'Jamais'}</span>
+                    <td data-label={t('apiAccess.thExpiry')}>
+                      <span className="nowrap">{key.expiresAt ? formatDate(key.expiresAt, lang) : t('apiAccess.never')}</span>
                     </td>
-                    <td data-label="Dernier appel">
-                      <span className="nowrap" title={key.lastUsedAt ? formatDateTime(key.lastUsedAt) : 'Aucun appel'}>
-                        {key.lastUsedAt ? relativeTime(key.lastUsedAt) : 'Jamais'}
+                    <td data-label={t('apiAccess.thLastCall')}>
+                      <span className="nowrap" title={key.lastUsedAt ? formatDateTime(key.lastUsedAt, lang) : t('apiAccess.noCalls')}>
+                        {key.lastUsedAt ? relativeTime(key.lastUsedAt, lang) : t('apiAccess.never')}
                       </span>
                     </td>
-                    <td data-label="Statut">
+                    <td data-label={t('apiAccess.thStatus')}>
                       <StatusTag status={key.status}>
-                        {key.status === 'ACTIVE' ? 'ACTIVE' : key.status === 'REVOKED' ? 'RÉVOQUÉE' : 'EXPIRÉE'}
+                        {keyStatusLabel(key.status)}
                       </StatusTag>
                     </td>
-                    <td className="align-right" data-label="Action">
+                    <td className="align-right" data-label={t('apiAccess.thAction')}>
                       {key.status === 'ACTIVE' ? (
                         confirmRevokeId === key.id ? (
                           <div className="revoke-confirm">
-                            <span>Révoquer ?</span>
+                            <span>{t('apiAccess.revokeQuestion')}</span>
                             <button
                               type="button"
                               className="btn btn-sm btn-danger"
                               onClick={() => revokeKey(key)}
                               disabled={revokingId === key.id}
                             >
-                              {revokingId === key.id ? '…' : 'Confirmer'}
+                              {revokingId === key.id ? '…' : t('common.confirm')}
                             </button>
                             <button
                               type="button"
@@ -525,12 +555,12 @@ RÈGLES
                               onClick={() => setConfirmRevokeId(null)}
                               disabled={revokingId === key.id}
                             >
-                              Non
+                              {t('common.no')}
                             </button>
                           </div>
                         ) : (
                           <button type="button" className="btn btn-ghost btn-sm" onClick={() => setConfirmRevokeId(key.id)}>
-                            Révoquer
+                            {t('apiAccess.revoke')}
                           </button>
                         )
                       ) : (
@@ -549,19 +579,19 @@ RÈGLES
         <section className="panel docs-panel">
           <div className="panel-head">
             <div>
-              <span className="eyebrow">RÉFÉRENCE RAPIDE</span>
-              <h2>Points d’entrée</h2>
+              <span className="eyebrow">{t('apiAccess.docsEyebrow')}</span>
+              <h2>{t('apiAccess.docsTitle')}</h2>
             </div>
-            <span className="panel-meta mono">BASE {base}</span>
+            <span className="panel-meta mono">{t('apiAccess.baseLabel', { base })}</span>
           </div>
 
           <div className="table-scroll">
             <table className="data-table endpoint-table">
               <thead>
                 <tr>
-                  <th>Méthode / route</th>
-                  <th>Scope</th>
-                  <th>Rôle</th>
+                  <th>{t('apiAccess.thMethodRoute')}</th>
+                  <th>{t('apiAccess.thScope')}</th>
+                  <th>{t('apiAccess.thRole')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -573,15 +603,15 @@ RÈGLES
                         <code>{endpoint.route}</code>
                       </div>
                     </td>
-                    <td><span className="endpoint-scope">{endpoint.scope}</span></td>
-                    <td className="endpoint-role">{endpoint.role}</td>
+                    <td><span className="endpoint-scope">{scopeLabel(endpoint.scope)}</span></td>
+                    <td className="endpoint-role">{t(`apiAccess.endpoints.${endpoint.role}`)}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
 
-          <div className="code-tabs" role="tablist" aria-label="Exemples curl">
+          <div className="code-tabs" role="tablist" aria-label={t('apiAccess.curlAria')}>
             {EXAMPLE_TABS.map((item) => (
               <button
                 key={item.key}
@@ -591,18 +621,18 @@ RÈGLES
                 className={`code-tab ${exampleTab === item.key ? 'is-active' : ''}`}
                 onClick={() => setExampleTab(item.key)}
               >
-                {item.label}
+                {t(item.labelKey)}
               </button>
             ))}
           </div>
           <div className="code-example">
             <div className="code-example-head">
-              <span className="mono">EXEMPLE CURL / {EXAMPLE_TABS.find((item) => item.key === exampleTab)?.label.toUpperCase()}</span>
-              <CopyButton text={activeSnippet} label="Copier" toastMessage="Exemple curl copié." />
+              <span className="mono">{t('apiAccess.curlHeader', { label: t(activeTab.labelKey).toUpperCase() })}</span>
+              <CopyButton text={activeSnippet} label={t('common.copy')} toastMessage={t('apiAccess.curlCopiedToast')} />
             </div>
             <pre><code>{activeSnippet}</code></pre>
             <p className="code-caption">
-              {exampleCaptions[exampleTab]} Réponses : <code>{'{ "data": ... }'}</code> ; erreurs : <code>{'{ "error": { "code", "message" } }'}</code>.
+              <RichText text={activeCaption} /> {t('apiAccess.responses')} <code>{'{ "data": ... }'}</code> ; {t('apiAccess.errorsLabel')} <code>{'{ "error": { "code", "message" } }'}</code>.
             </p>
           </div>
         </section>
@@ -610,47 +640,86 @@ RÈGLES
         <section className="panel prompt-panel">
           <div className="panel-head">
             <div>
-              <span className="eyebrow">CONSIGNE SYSTÈME</span>
-              <h2>Prompt agent</h2>
+              <span className="eyebrow">{t('apiAccess.promptEyebrow')}</span>
+              <h2>{t('apiAccess.promptTitle')}</h2>
             </div>
           </div>
           <div className="prompt-body">
             <p className="prompt-intro">
-              À coller dans les instructions de votre agent. Gardez la clé dans son gestionnaire de secrets, pas dans le prompt.
+              {t('apiAccess.promptIntro')}
             </p>
             <pre className="prompt-code"><code>{systemPrompt}</code></pre>
             <div className="prompt-actions">
               <CopyButton
                 primary
                 text={systemPrompt}
-                label="Copier la consigne"
-                toastMessage="Consigne système copiée."
+                label={t('apiAccess.copyPrompt')}
+                toastMessage={t('apiAccess.promptCopiedToast')}
               />
-              <span className="prompt-note mono">INCLUT : BOUCLE GET /sync → POST /sync</span>
+              <span className="prompt-note mono">{t('apiAccess.promptNote')}</span>
             </div>
           </div>
         </section>
       </div>
 
+      <section className="panel mcp-panel">
+        <div className="panel-head">
+          <div>
+            <span className="eyebrow">{t('apiAccess.mcpEyebrow')}</span>
+            <h2>{t('apiAccess.mcpTitle')}</h2>
+          </div>
+          <span className="panel-meta mono">{t('apiAccess.mcpMeta')}</span>
+        </div>
+        <div className="mcp-grid">
+          <div className="mcp-col">
+            <p className="prompt-intro">
+              {t('apiAccess.mcpIntro')}
+            </p>
+            <div className="code-example">
+              <div className="code-example-head">
+                <span className="mono">{t('apiAccess.mcpConfigHeader')}</span>
+                <CopyButton text={mcpSnippet} label={t('common.copy')} toastMessage={t('apiAccess.mcpCopiedToast')} />
+              </div>
+              <pre><code>{mcpSnippet}</code></pre>
+            </div>
+          </div>
+          <div className="mcp-col">
+            <p className="prompt-intro">
+              <RichText text={t('apiAccess.cliIntro')} />
+            </p>
+            <div className="code-example">
+              <div className="code-example-head">
+                <span className="mono">{t('apiAccess.cliHeader')}</span>
+                <CopyButton text={cliSnippet} label={t('common.copy')} toastMessage={t('apiAccess.cliCopiedToast')} />
+              </div>
+              <pre><code>{cliSnippet}</code></pre>
+            </div>
+            <p className="code-caption">
+              <RichText text={t('apiAccess.cliCaption', { sampleSlug })} />
+            </p>
+          </div>
+        </div>
+      </section>
+
       <section className="panel audit-panel">
         <div className="panel-head">
           <div>
-            <span className="eyebrow">JOURNAL D’AUDIT</span>
-            <h2>Derniers appels API</h2>
+            <span className="eyebrow">{t('apiAccess.auditEyebrow')}</span>
+            <h2>{t('apiAccess.auditTitle')}</h2>
           </div>
           <div className="panel-head-actions">
-            <span className="panel-meta mono">{pad2(auditLogs.length)} / 100 DERNIERS</span>
+            <span className="panel-meta mono">{t('apiAccess.auditMeta', { padded: pad2(auditLogs.length) })}</span>
             <button type="button" className="btn btn-ghost btn-sm" onClick={handleRefresh} disabled={refreshing}>
               <RefreshCw size={14} className={refreshing ? 'spin' : ''} aria-hidden="true" />
-              <span>{refreshing ? 'Actualisation…' : 'Actualiser'}</span>
+              <span>{refreshing ? t('common.refreshing') : t('common.refresh')}</span>
             </button>
           </div>
         </div>
 
         {auditLogs.length === 0 ? (
           <div className="panel-pad">
-            <EmptyBlock index="API" title="Aucun appel API enregistré.">
-              Testez un exemple curl ci-dessus avec une clé active : méthode, route, statut et clé utilisée apparaîtront ici.
+            <EmptyBlock index="API" title={t('apiAccess.auditEmptyTitle')}>
+              {t('apiAccess.auditEmptyText')}
             </EmptyBlock>
           </div>
         ) : (
@@ -659,12 +728,12 @@ RÈGLES
               <table className="data-table audit-table">
                 <thead>
                   <tr>
-                    <th>Horodatage</th>
-                    <th>Méthode</th>
-                    <th>Route</th>
-                    <th>Statut</th>
-                    <th>Clé utilisée</th>
-                    <th>Durée</th>
+                    <th>{t('apiAccess.thTimestamp')}</th>
+                    <th>{t('apiAccess.thMethod')}</th>
+                    <th>{t('apiAccess.thRoute')}</th>
+                    <th>{t('apiAccess.thHttpStatus')}</th>
+                    <th>{t('apiAccess.thUsedKey')}</th>
+                    <th>{t('apiAccess.thDuration')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -683,13 +752,13 @@ RÈGLES
             </div>
             {auditLogs.length > 15 && (
               <div className="audit-more">
-                <span className="mono muted">{Math.min(auditVisible, auditLogs.length)} / {pad2(auditLogs.length)} APPELS AFFICHÉS</span>
+                <span className="mono muted">{t('apiAccess.auditShown', { shown: Math.min(auditVisible, auditLogs.length), total: pad2(auditLogs.length) })}</span>
                 <button
                   type="button"
                   className="btn btn-ghost btn-sm"
                   onClick={() => setAuditVisible((current) => (current >= auditLogs.length ? 15 : current + 25))}
                 >
-                  {auditVisible >= auditLogs.length ? 'Réduire' : 'Afficher plus'}
+                  {auditVisible >= auditLogs.length ? t('apiAccess.showLess') : t('apiAccess.showMore')}
                 </button>
               </div>
             )}
@@ -699,10 +768,10 @@ RÈGLES
 
       <footer className="api-security-strip">
         <span><ShieldCheck size={14} aria-hidden="true" /> Hash scrypt (N=16384, r=8, p=1)</span>
-        <span>Révocation immédiate</span>
-        <span>Corps limité à 64 Ko</span>
-        <span>Validation stricte des payloads</span>
-        <span>Rate limit {rateLabel}</span>
+        <span>{t('apiAccess.stripRevocation')}</span>
+        <span>{t('apiAccess.stripBody')}</span>
+        <span>{t('apiAccess.stripValidation')}</span>
+        <span>{t('apiAccess.stripRate', { rate: rateLabel })}</span>
       </footer>
 
       {keyModalOpen && (

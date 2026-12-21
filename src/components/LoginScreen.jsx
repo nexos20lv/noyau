@@ -1,38 +1,35 @@
 import { useEffect, useState } from 'react';
 import { ArrowUpRight, ShieldCheck } from 'lucide-react';
 import { Brand } from './Brand.jsx';
+import LanguageSwitch from './LanguageSwitch.jsx';
 import { FormError } from './ui.jsx';
 import { api, describeError } from '../lib/api.js';
+import { useI18n } from '../lib/i18n.jsx';
 
-const NOTICES = {
-  denied: 'Cette adresse Google n’est pas autorisée. Demandez à l’administrateur d’ajouter votre e-mail à ALLOWED_EMAILS.',
-  error: 'La connexion Google a échoué. Réessayez.',
-  rate: 'Trop de tentatives de connexion. Patientez quelques minutes.',
-  unconfigured: 'Google OAuth n’est pas configuré sur ce serveur. Renseignez GOOGLE_CLIENT_ID et GOOGLE_CLIENT_SECRET.',
-  expired: 'Votre session a expiré. Reconnectez-vous.',
-  offline: 'Le serveur ne répond pas pour le moment.',
-};
+const NOTICE_CODES = ['denied', 'error', 'rate', 'unconfigured', 'expired', 'offline'];
 
-const INDEX_ROWS = [
-  { index: '01', title: 'Projets', text: 'Une vue nette sur ce qui avance.', arrow: '↗' },
-  { index: '02', title: 'Tâches', text: 'À faire, en cours, fait. Rien de plus.', arrow: '→' },
-  { index: '03', title: 'Infos & notes', text: 'Contexte, liens, ports et commandes copiables.', arrow: '→' },
-  { index: '04', title: 'Agents IA', text: 'Une API REST à clé, scopée et auditée.', arrow: '↘' },
+const INDEX_DEFS = [
+  { index: '01', titleKey: 'login.index1Title', textKey: 'login.index1Text', arrow: '↗' },
+  { index: '02', titleKey: 'login.index2Title', textKey: 'login.index2Text', arrow: '→' },
+  { index: '03', titleKey: 'login.index3Title', textKey: 'login.index3Text', arrow: '→' },
+  { index: '04', titleKey: 'login.index4Title', textKey: 'login.index4Text', arrow: '↘' },
 ];
 
 export default function LoginScreen({ config, notice, onAuthenticated }) {
+  const { t } = useI18n();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState(NOTICES[notice] || '');
+  const [error, setError] = useState('');
   const googleEnabled = Boolean(config?.googleEnabled);
   const devEnabled = Boolean(config?.devLoginEnabled && config?.devLoginEmail);
+  const noticeText = notice && NOTICE_CODES.includes(notice) ? t(`login.notice.${notice}`) : '';
 
   useEffect(() => {
-    setError(NOTICES[notice] || '');
-  }, [notice]);
+    setError('');
+  }, [notice, t]);
 
   useEffect(() => {
-    document.title = 'NOYAU — Connexion';
-  }, []);
+    document.title = t('meta.loginTitle');
+  }, [t]);
 
   const handleDevLogin = async () => {
     setBusy(true);
@@ -48,18 +45,18 @@ export default function LoginScreen({ config, notice, onAuthenticated }) {
 
   return (
     <main className="login">
-      <section className="login-poster" aria-label="Présentation de NOYAU">
+      <section className="login-poster" aria-label={t('login.posterAria')}>
         <header className="login-poster-head">
           <Brand />
           <div className="login-poster-meta">
-            <span>CONSOLE DE DÉVELOPPEMENT<br />PERSONNELLE</span>
-            <span>ÉD. 2026<br />N° 01</span>
+            <span>{t('login.metaLine1')}<br />{t('login.metaLine2')}</span>
+            <span>{t('login.editionLine1')}<br />{t('login.editionLine2')}</span>
           </div>
         </header>
 
         <div className="login-hero">
           <div className="login-hero-top">
-            <span className="mono-label">PROJETS · TÂCHES · INFOS · AGENTS</span>
+            <span className="mono-label">{t('login.heroTop')}</span>
             <span className="login-rule" aria-hidden="true" />
           </div>
           <h1 className="login-title">
@@ -67,27 +64,27 @@ export default function LoginScreen({ config, notice, onAuthenticated }) {
           </h1>
           <div className="login-tagline-row">
             <p className="login-tagline">
-              Le code en ordre.
+              {t('login.tagline1')}
               <br />
-              Le reste suit.
+              {t('login.tagline2')}
             </p>
             <div className="login-arrow" aria-hidden="true">↘</div>
           </div>
         </div>
 
         <ol className="login-index">
-          {INDEX_ROWS.map((row) => (
+          {INDEX_DEFS.map((row) => (
             <li key={row.index}>
               <span className="login-index-num">{row.index}</span>
-              <strong>{row.title}</strong>
-              <span className="login-index-text">{row.text}</span>
+              <strong>{t(row.titleKey)}</strong>
+              <span className="login-index-text">{t(row.textKey)}</span>
               <span className="login-index-arrow" aria-hidden="true">{row.arrow}</span>
             </li>
           ))}
         </ol>
 
         <footer className="login-poster-foot">
-          <span>ACCÈS SUR LISTE BLANCHE</span>
+          <span>{t('login.posterFoot1')}</span>
           <span>GOOGLE OAUTH</span>
           <span>REST API / V1</span>
           <span>SQLITE · WAL</span>
@@ -96,43 +93,46 @@ export default function LoginScreen({ config, notice, onAuthenticated }) {
 
       <aside className="login-panel">
         <div className="login-panel-top">
-          <span className="mono-label">ACCÈS / 01</span>
-          <span className="login-secure"><ShieldCheck size={14} aria-hidden="true" /> ACCÈS RESTREINT</span>
+          <span className="mono-label">{t('login.accessLabel')}</span>
+          <div className="login-panel-tools">
+            <LanguageSwitch />
+            <span className="login-secure"><ShieldCheck size={14} aria-hidden="true" /> {t('login.restricted')}</span>
+          </div>
         </div>
 
         <div className="login-box">
-          <span className="eyebrow">IDENTIFICATION</span>
+          <span className="eyebrow">{t('login.eyebrow')}</span>
           <h2>
-            Entrer dans
+            {t('login.heading1')}
             <br />
-            la console.
+            {t('login.heading2')}
           </h2>
           <p className="login-copy">
-            Un compte Google autorisé ouvre l’espace de travail. Les agents passent par l’API, jamais par ce cookie.
+            {t('login.copy')}
           </p>
 
-          <FormError message={error} />
+          <FormError message={error || noticeText} />
 
           {googleEnabled ? (
             <a className="btn btn-primary btn-lg login-google" href="/api/auth/google">
-              <span>Continuer avec Google</span>
+              <span>{t('login.google')}</span>
               <ArrowUpRight size={20} aria-hidden="true" />
             </a>
           ) : (
             <button type="button" className="btn btn-primary btn-lg login-google" disabled>
-              <span>Google OAuth non configuré</span>
+              <span>{t('login.googleUnconfigured')}</span>
             </button>
           )}
-          <p className="login-hint">Redirection sécurisée · allowlist stricte · aucun mot de passe stocké</p>
+          <p className="login-hint">{t('login.hint')}</p>
 
           {devEnabled && (
             <div className="login-dev">
               <div className="login-dev-head">
-                <span>DÉVELOPPEMENT LOCAL</span>
-                <span>HORS PRODUCTION</span>
+                <span>{t('login.devHead1')}</span>
+                <span>{t('login.devHead2')}</span>
               </div>
               <button type="button" className="btn btn-ghost login-dev-btn" onClick={handleDevLogin} disabled={busy}>
-                <span>{busy ? 'Ouverture…' : 'Entrée locale'}</span>
+                <span>{busy ? t('login.devBusy') : t('login.devButton')}</span>
                 <span className="login-dev-email">{config.devLoginEmail}</span>
               </button>
             </div>
@@ -141,16 +141,16 @@ export default function LoginScreen({ config, notice, onAuthenticated }) {
 
         <div className="login-panel-foot">
           <div>
-            <span className="mono-label">01 / SÉCURITÉ</span>
-            <p>Liste blanche vérifiée à chaque requête.</p>
+            <span className="mono-label">{t('login.foot1Label')}</span>
+            <p>{t('login.foot1Text')}</p>
           </div>
           <div>
-            <span className="mono-label">02 / AGENTS</span>
-            <p>Clés API hachées, scopées et révocables.</p>
+            <span className="mono-label">{t('login.foot2Label')}</span>
+            <p>{t('login.foot2Text')}</p>
           </div>
           <div className="login-panel-version">
-            <span>NOYAU v1.0</span>
-            <span>FR / EUR</span>
+            <span>{t('login.version')}</span>
+            <span>{t('login.localeTag')}</span>
           </div>
         </div>
       </aside>

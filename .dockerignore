@@ -18,4 +18,5 @@ Dockerfile
 .dockerignore
 compose.yaml
 README.md
+README.fr.md
 LICENSE

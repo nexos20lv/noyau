@@ -2,6 +2,7 @@ import { config, configWarnings } from './config.js';
 import { closeDatabase } from './db.js';
 import { cleanupExpiredSessions } from './auth.js';
 import { createApp } from './app.js';
+import { closeEventStreams } from './services/events.js';
 
 const app = createApp();
 const server = app.listen(config.port, config.host, () => {
@@ -16,6 +17,9 @@ function shutdown(signal) {
   if (shuttingDown) return;
   shuttingDown = true;
   console.log(`[noyau] ${signal} reçu — fermeture en cours…`);
+
+  // Close SSE streams first so server.close() does not wait for open EventSource clients.
+  closeEventStreams();
 
   const forceTimer = setTimeout(() => {
     console.error('[noyau] fermeture forcée après 10 s.');

@@ -1,0 +1,434 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+export const DEFAULT_LANGUAGE = 'fr';
+
+const storage = new AsyncLocalStorage();
+
+const messages = {
+  fr: {
+    'errors.notFoundDefault': 'Ressource introuvable.',
+    'errors.validation': 'Données invalides.',
+    'errors.internal': 'Erreur interne du serveur.',
+    'errors.payloadTooLarge': 'Corps de requête trop volumineux.',
+    'errors.invalidJson': 'JSON invalide.',
+    'errors.unsupportedEncoding': 'Encodage non pris en charge.',
+    'errors.constraint': 'Opération en conflit avec les données existantes.',
+    'errors.routeApi': 'Route API inconnue.',
+    'errors.routeUnknown': 'Route inconnue.',
+    'errors.frontendNotBuilt': 'Frontend non compilé. Exécutez « npm run build » puis redémarrez.',
+
+    'labels.resource': 'Ressource',
+    'labels.project': 'Projet',
+    'labels.task': 'Tâche',
+    'labels.note': 'Note',
+    'labels.action': 'Action',
+    'labels.apiKey': 'Clé API',
+
+    'validation.invalidId': '{label} : identifiant invalide.',
+    'validation.positiveInteger': 'Entier positif attendu.',
+    'validation.slugMin': 'Le slug doit contenir au moins 2 caractères.',
+    'validation.slugMax': 'Le slug ne peut pas dépasser 48 caractères.',
+    'validation.slugInvalid': 'Slug invalide : lettres minuscules, chiffres et tirets, avec au moins une lettre.',
+    'validation.urlTooLong': 'URL trop longue.',
+    'validation.urlInvalid': 'URL http(s) invalide.',
+    'validation.stackMax': '12 technologies maximum.',
+    'validation.dateFormat': 'Date attendue au format AAAA-MM-JJ.',
+    'validation.dateInvalid': 'Date calendaire invalide.',
+    'validation.nameRequired': 'Le nom est requis.',
+    'validation.max80': '80 caractères maximum.',
+    'validation.max1000': '1000 caractères maximum.',
+    'validation.noFields': 'Aucun champ à mettre à jour.',
+    'validation.titleRequired': 'Le titre est requis.',
+    'validation.max160': '160 caractères maximum.',
+    'validation.max3000': '3000 caractères maximum.',
+    'validation.max120': '120 caractères maximum.',
+    'validation.max20000': '20000 caractères maximum.',
+    'validation.max60': '60 caractères maximum.',
+    'validation.minOneScope': 'Sélectionnez au moins un scope.',
+    'validation.isoTimestamp': 'Horodatage ISO 8601 attendu.',
+    'validation.importFormat': 'Format attendu : « noyau-export ».',
+    'validation.importVersion': 'Version d’export non prise en charge (1 attendue).',
+    'validation.max500Projects': '500 projets maximum.',
+    'validation.max5000Tasks': '5000 tâches maximum.',
+    'validation.max5000Notes': '5000 notes maximum.',
+    'validation.positionOutOfRange': 'Position hors limites.',
+    'validation.positionRange': 'La position doit être comprise entre 0 et {max}.',
+    'validation.linkUrlRequired': 'Un lien requiert une URL.',
+    'validation.linkUrlDetail': 'URL requise pour le type LINK.',
+    'validation.contentRequired': 'Le contenu est requis.',
+    'validation.contentDetail': 'Contenu requis pour ce type.',
+
+    'auth.sessionRequired': 'Session requise.',
+    'auth.sessionInvalid': 'Session invalide ou expirée.',
+    'auth.sessionExpired': 'Session expirée. Reconnectez-vous.',
+    'auth.emailNotAllowed': 'Cette adresse n’est plus autorisée.',
+    'auth.csrfFailed': 'Jeton CSRF absent ou invalide.',
+    'auth.tooManyAttempts': 'Trop de tentatives. Réessayez dans quelques minutes.',
+    'auth.devNotAllowed': 'Cette adresse n’est pas autorisée en mode local.',
+    'auth.localDevName': 'Développeur local',
+
+    'api.missingKey': 'En-tête Authorization: Bearer <clé> requis.',
+    'api.keyRevoked': 'Cette clé API a été révoquée.',
+    'api.keyExpired': 'Cette clé API a expiré.',
+    'api.keyInvalid': 'Clé API invalide.',
+    'api.scopeRequired': 'Scope requis : {scope}.',
+    'api.scopesRequired': 'Scopes requis : {scopes}.',
+    'api.readScopeRequired': 'Cette opération requiert au moins un scope de lecture.',
+    'api.snapshotReadScope': 'Le snapshot requiert au moins un scope de lecture.',
+    'api.originRequired': 'Origine requise pour une requête préflight.',
+    'api.originNotAllowed': 'Origine non autorisée par la politique CORS.',
+    'api.jsonContentType': 'Content-Type: application/json requis.',
+    'api.ipRateLimited': 'Trop de requêtes depuis cette adresse.',
+    'api.keyRateLimited': 'Limite de requêtes atteinte pour cette clé.',
+
+    'errors.projectNotFound': 'Projet introuvable.',
+    'errors.slugUnique': 'Impossible de générer un slug unique.',
+    'errors.slugTaken': 'Le slug « {slug} » est déjà utilisé.',
+    'errors.taskNotFound': 'Tâche introuvable.',
+    'errors.taskInProjectNotFound': 'Tâche introuvable dans ce projet.',
+    'errors.noteNotFound': 'Note introuvable.',
+    'errors.noteInProjectNotFound': 'Note introuvable dans ce projet.',
+    'errors.apiKeyNotFound': 'Clé API introuvable.',
+
+    'sync.projectNameRequired': 'Le nom est requis pour créer un projet.',
+    'sync.projectNameDetail': 'Nom requis pour un nouveau projet.',
+    'sync.taskNotInProject': 'La tâche n’appartient pas à ce projet.',
+    'sync.taskProjectMismatch': 'Projet incompatible avec la tâche ciblée.',
+    'sync.projectRequiredTask': 'Le projet est requis pour créer une tâche.',
+    'sync.projectRequiredDetail': 'Projet requis.',
+    'sync.titleRequiredTask': 'Le titre est requis pour créer une tâche.',
+    'sync.titleRequiredDetail': 'Titre requis.',
+    'sync.noteNotInProject': 'La note n’appartient pas à ce projet.',
+    'sync.noteProjectMismatch': 'Projet incompatible avec la note ciblée.',
+    'sync.projectRequiredNote': 'Le projet est requis pour créer une note.',
+    'sync.titleRequiredNote': 'Le titre est requis pour créer une note.',
+
+    'transfer.invalidImport': 'Import invalide.',
+    'transfer.duplicateProjectId': 'Identifiant de projet dupliqué : {id}.',
+    'transfer.duplicateSlug': 'Slug dupliqué : {slug}.',
+    'transfer.duplicateTaskId': 'Identifiant de tâche dupliqué : {id}.',
+    'transfer.unknownProjectTask': 'Projet inconnu pour la tâche {id}.',
+    'transfer.duplicateNoteId': 'Identifiant de note dupliqué : {id}.',
+    'transfer.unknownProjectNote': 'Projet inconnu pour la note {id}.',
+    'transfer.linkUrlRequired': 'URL requise pour le lien « {title} ».',
+    'transfer.noteContentRequired': 'Contenu requis pour l’info « {title} ».',
+
+    'undo.actionNotFound': 'Action introuvable.',
+    'undo.alreadyUndone': 'Cette action a déjà été annulée.',
+    'undo.notUndoable': 'Cette action ne peut pas être annulée.',
+    'undo.incompleteSnapshot': 'Instantané d’action incomplet.',
+    'undo.projectGone': 'Ce projet n’existe plus.',
+    'undo.projectChanged': 'Ce projet a été modifié depuis cette action ; annulation impossible.',
+    'undo.projectNotEmpty': 'Ce projet contient des tâches ou des notes ; suppression impossible.',
+    'undo.taskChanged': 'Cette tâche a été modifiée depuis cette action ; annulation impossible.',
+    'undo.taskGone': 'La tâche n’existe plus.',
+    'undo.projectOfTaskGone': 'Le projet de cette tâche a été supprimé.',
+    'undo.taskIdTaken': 'Une tâche utilise déjà cet identifiant.',
+    'undo.noteChanged': 'Cette info a été modifiée depuis cette action ; annulation impossible.',
+    'undo.projectOfNoteGone': 'Le projet de cette info a été supprimé.',
+    'undo.noteIdTaken': 'Une info utilise déjà cet identifiant.',
+    'undo.unknownActionType': 'Type d’action inconnu.',
+
+    'activity.system': 'Système',
+    'activity.projectCreated': 'Projet « {name} » créé',
+    'activity.projectArchived': 'Projet « {name} » archivé',
+    'activity.projectRestored': 'Projet « {name} » restauré',
+    'activity.projectUpdated': 'Projet « {name} » modifié ({fields})',
+    'activity.taskCreated': 'Tâche « {title} » créée',
+    'activity.taskUpdated': 'Tâche « {title} » modifiée ({fields})',
+    'activity.taskMoved': 'Tâche « {title} » déplacée : {from} → {to}',
+    'activity.taskRepositioned': 'Tâche « {title} » repositionnée dans « {to} »',
+    'activity.taskDeleted': 'Tâche « {title} » supprimée',
+    'activity.noteCreated': 'Info « {title} » ajoutée',
+    'activity.noteUpdated': 'Info « {title} » modifiée ({fields})',
+    'activity.noteDeleted': 'Info « {title} » supprimée',
+    'activity.statusTodo': 'À faire',
+    'activity.statusInProgress': 'En cours',
+    'activity.statusDone': 'Fait',
+  },
+  en: {
+    'errors.notFoundDefault': 'Resource not found.',
+    'errors.validation': 'Invalid data.',
+    'errors.internal': 'Internal server error.',
+    'errors.payloadTooLarge': 'Request body too large.',
+    'errors.invalidJson': 'Invalid JSON.',
+    'errors.unsupportedEncoding': 'Unsupported encoding.',
+    'errors.constraint': 'Operation conflicts with existing data.',
+    'errors.routeApi': 'Unknown API route.',
+    'errors.routeUnknown': 'Unknown route.',
+    'errors.frontendNotBuilt': 'Frontend not built. Run “npm run build” then restart.',
+
+    'labels.resource': 'Resource',
+    'labels.project': 'Project',
+    'labels.task': 'Task',
+    'labels.note': 'Note',
+    'labels.action': 'Action',
+    'labels.apiKey': 'API key',
+
+    'validation.invalidId': '{label}: invalid identifier.',
+    'validation.positiveInteger': 'Positive integer expected.',
+    'validation.slugMin': 'Slug must contain at least 2 characters.',
+    'validation.slugMax': 'Slug cannot exceed 48 characters.',
+    'validation.slugInvalid': 'Invalid slug: lowercase letters, digits and hyphens, with at least one letter.',
+    'validation.urlTooLong': 'URL is too long.',
+    'validation.urlInvalid': 'Invalid http(s) URL.',
+    'validation.stackMax': 'Maximum 12 technologies.',
+    'validation.dateFormat': 'Date expected in YYYY-MM-DD format.',
+    'validation.dateInvalid': 'Invalid calendar date.',
+    'validation.nameRequired': 'Name is required.',
+    'validation.max80': 'Maximum 80 characters.',
+    'validation.max1000': 'Maximum 1000 characters.',
+    'validation.noFields': 'No fields to update.',
+    'validation.titleRequired': 'Title is required.',
+    'validation.max160': 'Maximum 160 characters.',
+    'validation.max3000': 'Maximum 3000 characters.',
+    'validation.max120': 'Maximum 120 characters.',
+    'validation.max20000': 'Maximum 20000 characters.',
+    'validation.max60': 'Maximum 60 characters.',
+    'validation.minOneScope': 'Select at least one scope.',
+    'validation.isoTimestamp': 'ISO 8601 timestamp expected.',
+    'validation.importFormat': 'Expected format: “noyau-export”.',
+    'validation.importVersion': 'Unsupported export version (1 expected).',
+    'validation.max500Projects': 'Maximum 500 projects.',
+    'validation.max5000Tasks': 'Maximum 5000 tasks.',
+    'validation.max5000Notes': 'Maximum 5000 notes.',
+    'validation.positionOutOfRange': 'Position out of range.',
+    'validation.positionRange': 'Position must be between 0 and {max}.',
+    'validation.linkUrlRequired': 'A link requires a URL.',
+    'validation.linkUrlDetail': 'URL required for the LINK type.',
+    'validation.contentRequired': 'Content is required.',
+    'validation.contentDetail': 'Content required for this type.',
+
+    'auth.sessionRequired': 'Session required.',
+    'auth.sessionInvalid': 'Invalid or expired session.',
+    'auth.sessionExpired': 'Session expired. Sign in again.',
+    'auth.emailNotAllowed': 'This address is no longer allowed.',
+    'auth.csrfFailed': 'Missing or invalid CSRF token.',
+    'auth.tooManyAttempts': 'Too many attempts. Try again in a few minutes.',
+    'auth.devNotAllowed': 'This address is not allowed in local mode.',
+    'auth.localDevName': 'Local developer',
+
+    'api.missingKey': 'Authorization: Bearer <key> header required.',
+    'api.keyRevoked': 'This API key has been revoked.',
+    'api.keyExpired': 'This API key has expired.',
+    'api.keyInvalid': 'Invalid API key.',
+    'api.scopeRequired': 'Required scope: {scope}.',
+    'api.scopesRequired': 'Required scopes: {scopes}.',
+    'api.readScopeRequired': 'This operation requires at least one read scope.',
+    'api.snapshotReadScope': 'The snapshot requires at least one read scope.',
+    'api.originRequired': 'Origin required for a preflight request.',
+    'api.originNotAllowed': 'Origin not allowed by the CORS policy.',
+    'api.jsonContentType': 'Content-Type: application/json required.',
+    'api.ipRateLimited': 'Too many requests from this address.',
+    'api.keyRateLimited': 'Rate limit reached for this key.',
+
+    'errors.projectNotFound': 'Project not found.',
+    'errors.slugUnique': 'Unable to generate a unique slug.',
+    'errors.slugTaken': 'Slug “{slug}” is already in use.',
+    'errors.taskNotFound': 'Task not found.',
+    'errors.taskInProjectNotFound': 'Task not found in this project.',
+    'errors.noteNotFound': 'Note not found.',
+    'errors.noteInProjectNotFound': 'Note not found in this project.',
+    'errors.apiKeyNotFound': 'API key not found.',
+
+    'sync.projectNameRequired': 'Name is required to create a project.',
+    'sync.projectNameDetail': 'Name required for a new project.',
+    'sync.taskNotInProject': 'Task does not belong to this project.',
+    'sync.taskProjectMismatch': 'Project does not match the target task.',
+    'sync.projectRequiredTask': 'Project is required to create a task.',
+    'sync.projectRequiredDetail': 'Project required.',
+    'sync.titleRequiredTask': 'Title is required to create a task.',
+    'sync.titleRequiredDetail': 'Title required.',
+    'sync.noteNotInProject': 'Note does not belong to this project.',
+    'sync.noteProjectMismatch': 'Project does not match the target note.',
+    'sync.projectRequiredNote': 'Project is required to create a note.',
+    'sync.titleRequiredNote': 'Title is required to create a note.',
+
+    'transfer.invalidImport': 'Invalid import.',
+    'transfer.duplicateProjectId': 'Duplicate project identifier: {id}.',
+    'transfer.duplicateSlug': 'Duplicate slug: {slug}.',
+    'transfer.duplicateTaskId': 'Duplicate task identifier: {id}.',
+    'transfer.unknownProjectTask': 'Unknown project for task {id}.',
+    'transfer.duplicateNoteId': 'Duplicate note identifier: {id}.',
+    'transfer.unknownProjectNote': 'Unknown project for note {id}.',
+    'transfer.linkUrlRequired': 'URL required for link “{title}”.',
+    'transfer.noteContentRequired': 'Content required for note “{title}”.',
+
+    'undo.actionNotFound': 'Action not found.',
+    'undo.alreadyUndone': 'This action was already undone.',
+    'undo.notUndoable': 'This action cannot be undone.',
+    'undo.incompleteSnapshot': 'Incomplete action snapshot.',
+    'undo.projectGone': 'This project no longer exists.',
+    'undo.projectChanged': 'This project was changed after this action; undo is not possible.',
+    'undo.projectNotEmpty': 'This project contains tasks or notes; deletion is not possible.',
+    'undo.taskChanged': 'This task was changed after this action; undo is not possible.',
+    'undo.taskGone': 'The task no longer exists.',
+    'undo.projectOfTaskGone': 'The project for this task was deleted.',
+    'undo.taskIdTaken': 'A task already uses this identifier.',
+    'undo.noteChanged': 'This note was changed after this action; undo is not possible.',
+    'undo.projectOfNoteGone': 'The project for this note was deleted.',
+    'undo.noteIdTaken': 'A note already uses this identifier.',
+    'undo.unknownActionType': 'Unknown action type.',
+
+    'activity.system': 'System',
+    'activity.projectCreated': 'Project “{name}” created',
+    'activity.projectArchived': 'Project “{name}” archived',
+    'activity.projectRestored': 'Project “{name}” restored',
+    'activity.projectUpdated': 'Project “{name}” updated ({fields})',
+    'activity.taskCreated': 'Task “{title}” created',
+    'activity.taskUpdated': 'Task “{title}” updated ({fields})',
+    'activity.taskMoved': 'Task “{title}” moved: {from} → {to}',
+    'activity.taskRepositioned': 'Task “{title}” repositioned in “{to}”',
+    'activity.taskDeleted': 'Task “{title}” deleted',
+    'activity.noteCreated': 'Note “{title}” added',
+    'activity.noteUpdated': 'Note “{title}” updated ({fields})',
+    'activity.noteDeleted': 'Note “{title}” deleted',
+    'activity.statusTodo': 'To do',
+    'activity.statusInProgress': 'In progress',
+    'activity.statusDone': 'Done',
+  },
+};
+
+const FIELD_LABELS = {
+  fr: {
+    project: { name: 'nom', slug: 'slug', description: 'description', stack: 'stack', repoUrl: 'dépôt', localUrl: 'URL locale', port: 'port', status: 'statut' },
+    task: { title: 'titre', details: 'détails', priority: 'priorité', status: 'statut', dueDate: 'échéance' },
+    note: { kind: 'type', title: 'titre', body: 'contenu', url: 'URL' },
+  },
+  en: {
+    project: { name: 'name', slug: 'slug', description: 'description', stack: 'stack', repoUrl: 'repository', localUrl: 'local URL', port: 'port', status: 'status' },
+    task: { title: 'title', details: 'details', priority: 'priority', status: 'status', dueDate: 'due date' },
+    note: { kind: 'type', title: 'title', body: 'content', url: 'URL' },
+  },
+};
+
+const SUMMARY_FIELDS = {
+  project: ['name', 'slug', 'description', 'stack', 'repoUrl', 'localUrl', 'port', 'status'],
+  task: ['title', 'details', 'priority', 'status', 'dueDate'],
+  note: ['kind', 'title', 'body', 'url'],
+};
+
+export function normalizeLanguage(value) {
+  if (typeof value !== 'string') return null;
+  const lower = value.trim().toLowerCase().replace(/_/g, '-');
+  if (lower === 'fr' || lower.startsWith('fr-')) return 'fr';
+  if (lower === 'en' || lower.startsWith('en-')) return 'en';
+  return null;
+}
+
+/** Parse an Accept-Language header; unknown languages fall back to French. */
+export function parseAcceptLanguage(header) {
+  if (!header || typeof header !== 'string') return DEFAULT_LANGUAGE;
+  const entries = header
+    .split(',')
+    .map((part, index) => {
+      const [rawTag, ...params] = part.trim().split(';');
+      let q = 1;
+      for (const param of params) {
+        const match = /^\s*q=([0-9.]+)\s*$/i.exec(param);
+        if (match) {
+          const parsed = Number(match[1]);
+          q = Number.isFinite(parsed) ? parsed : 0;
+        }
+      }
+      return { tag: rawTag.trim().toLowerCase(), q, index };
+    })
+    .filter((entry) => entry.tag && entry.q > 0)
+    .sort((a, b) => b.q - a.q || a.index - b.index);
+  for (const entry of entries) {
+    const normalized = normalizeLanguage(entry.tag);
+    if (normalized) return normalized;
+  }
+  return DEFAULT_LANGUAGE;
+}
+
+export function getLanguage() {
+  return storage.getStore()?.lang || DEFAULT_LANGUAGE;
+}
+
+export function translate(lang, key, vars = {}) {
+  const dictionary = messages[lang] || messages[DEFAULT_LANGUAGE];
+  const template = dictionary[key] ?? messages[DEFAULT_LANGUAGE][key] ?? key;
+  if (!vars || typeof template !== 'string') return template;
+  return template.replace(/\{(\w+)\}/g, (match, name) => (
+    Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match
+  ));
+}
+
+/** Translate a message key in the current request language. */
+export function t(key, vars, lang = getLanguage()) {
+  return translate(lang, key, vars);
+}
+
+/** Run the request inside its language context for the whole async chain. */
+const LOCAL_DEV_NAMES = new Set(['Développeur local', 'Local developer']);
+
+/** Localize the default local-development session name in reads. */
+export function localizeUserDisplayName(name, actorType = 'user') {
+  if (actorType === 'user' && LOCAL_DEV_NAMES.has(name)) return t('auth.localDevName');
+  return name;
+}
+
+export function languageMiddleware(req, res, next) {
+  const lang = parseAcceptLanguage(req.get('accept-language'));
+  storage.run({ lang }, () => next());
+}
+
+function clipText(value, max = 80) {
+  const text = String(value ?? '').replace(/\s+/g, ' ').trim();
+  return text.length > max ? `${text.slice(0, max - 1)}…` : text;
+}
+
+function changedFields(before, after, keys) {
+  return keys.filter((key) => JSON.stringify(before?.[key]) !== JSON.stringify(after?.[key]));
+}
+
+/**
+ * Recompute an activity summary from its structured snapshots in the current
+ * language. Falls back to the stored summary for legacy or incomplete rows.
+ */
+export function localizeActivitySummary({ entityType, action, before, after, fallback = '' }, lang = getLanguage()) {
+  const labels = FIELD_LABELS[lang] || FIELD_LABELS[DEFAULT_LANGUAGE];
+  const statusKey = { TODO: 'activity.statusTodo', IN_PROGRESS: 'activity.statusInProgress', DONE: 'activity.statusDone' };
+  const statusLabel = (status) => (statusKey[status] ? translate(lang, statusKey[status]) : String(status ?? ''));
+
+  if (entityType === 'project' && (before || after)) {
+    const name = clipText(after?.name ?? before?.name);
+    if (action === 'created' && after) return translate(lang, 'activity.projectCreated', { name });
+    if (action === 'updated' && before && after) {
+      if (before.status !== after.status) {
+        return translate(lang, after.status === 'ARCHIVED' ? 'activity.projectArchived' : 'activity.projectRestored', { name });
+      }
+      const fields = changedFields(before, after, SUMMARY_FIELDS.project).map((key) => labels.project[key]);
+      if (fields.length) return translate(lang, 'activity.projectUpdated', { name, fields: fields.join(', ') });
+    }
+  }
+
+  if (entityType === 'task' && (before || after)) {
+    const title = clipText(action === 'deleted' ? before?.title : after?.title ?? before?.title);
+    if (action === 'created' && after) return translate(lang, 'activity.taskCreated', { title });
+    if (action === 'updated' && before && after) {
+      const fields = changedFields(before, after, SUMMARY_FIELDS.task).map((key) => labels.task[key]);
+      if (fields.length) return translate(lang, 'activity.taskUpdated', { title, fields: fields.join(', ') });
+    }
+    if (action === 'moved' && before && after) {
+      const from = statusLabel(before.status);
+      const to = statusLabel(after.status);
+      if (before.status !== after.status) return translate(lang, 'activity.taskMoved', { title, from, to });
+      return translate(lang, 'activity.taskRepositioned', { title, to });
+    }
+    if (action === 'deleted' && before) return translate(lang, 'activity.taskDeleted', { title });
+  }
+
+  if (entityType === 'note' && (before || after)) {
+    const title = clipText(action === 'deleted' ? before?.title : after?.title ?? before?.title);
+    if (action === 'created' && after) return translate(lang, 'activity.noteCreated', { title });
+    if (action === 'updated' && before && after) {
+      const fields = changedFields(before, after, SUMMARY_FIELDS.note).map((key) => labels.note[key]);
+      if (fields.length) return translate(lang, 'activity.noteUpdated', { title, fields: fields.join(', ') });
+    }
+    if (action === 'deleted' && before) return translate(lang, 'activity.noteDeleted', { title });
+  }
+
+  return fallback;
+}

@@ -19,14 +19,14 @@ export const slugSchema = z
   .string()
   .trim()
   .toLowerCase()
-  .min(2, 'Le slug doit contenir au moins 2 caractères.')
-  .max(48, 'Le slug ne peut pas dépasser 48 caractères.')
-  .regex(SLUG_RE, 'Slug invalide : lettres minuscules, chiffres et tirets, avec au moins une lettre.');
+  .min(2, 'validation.slugMin')
+  .max(48, 'validation.slugMax')
+  .regex(SLUG_RE, 'validation.slugInvalid');
 
 const httpUrlSchema = z
   .string()
   .trim()
-  .max(500, 'URL trop longue.')
+  .max(500, 'validation.urlTooLong')
   .refine((value) => {
     try {
       const url = new URL(value);
@@ -34,7 +34,7 @@ const httpUrlSchema = z
     } catch {
       return false;
     }
-  }, 'URL http(s) invalide.');
+  }, 'validation.urlInvalid');
 
 const optionalUrlSchema = z.preprocess(
   (value) => (value === '' ? null : value),
@@ -43,7 +43,7 @@ const optionalUrlSchema = z.preprocess(
 
 const stackSchema = z
   .array(z.string().trim().min(1).max(24))
-  .max(12, '12 technologies maximum.')
+  .max(12, 'validation.stackMax')
   .transform((items) => [...new Set(items.map((item) => item.replace(/\s+/g, ' ')))]);
 
 const portSchema = z.preprocess(
@@ -51,10 +51,32 @@ const portSchema = z.preprocess(
   z.number().int().min(1).max(65535).nullable().optional(),
 );
 
+function isValidDateOnly(value) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (year < 1970 || year > 9999) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
+export const dateOnlySchema = z
+  .string()
+  .trim()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, 'validation.dateFormat')
+  .refine(isValidDateOnly, 'validation.dateInvalid');
+
+const optionalDateOnlySchema = z.preprocess(
+  (value) => (value === '' ? null : value),
+  dateOnlySchema.nullable().optional(),
+);
+
 const projectFields = {
-  name: z.string().trim().min(1, 'Le nom est requis.').max(80, '80 caractères maximum.'),
+  name: z.string().trim().min(1, 'validation.nameRequired').max(80, 'validation.max80'),
   slug: slugSchema.optional(),
-  description: z.string().trim().max(1000, '1000 caractères maximum.').optional(),
+  description: z.string().trim().max(1000, 'validation.max1000').optional(),
   stack: stackSchema.optional(),
   repoUrl: optionalUrlSchema,
   localUrl: optionalUrlSchema,
@@ -87,26 +109,28 @@ export const projectUpdateSchema = z
     status: projectFields.status,
   })
   .strict()
-  .refine((value) => Object.keys(value).length > 0, 'Aucun champ à mettre à jour.');
+  .refine((value) => Object.keys(value).length > 0, 'validation.noFields');
 
 export const taskCreateSchema = z
   .object({
-    title: z.string().trim().min(1, 'Le titre est requis.').max(160, '160 caractères maximum.'),
-    details: z.string().trim().max(3000, '3000 caractères maximum.').default(''),
+    title: z.string().trim().min(1, 'validation.titleRequired').max(160, 'validation.max160'),
+    details: z.string().trim().max(3000, 'validation.max3000').default(''),
     priority: z.enum(PRIORITIES).default('MEDIUM'),
     status: z.enum(TASK_STATUSES).default('TODO'),
+    dueDate: optionalDateOnlySchema,
   })
   .strict();
 
 export const taskUpdateSchema = z
   .object({
-    title: z.string().trim().min(1, 'Le titre est requis.').max(160, '160 caractères maximum.').optional(),
-    details: z.string().trim().max(3000, '3000 caractères maximum.').optional(),
+    title: z.string().trim().min(1, 'validation.titleRequired').max(160, 'validation.max160').optional(),
+    details: z.string().trim().max(3000, 'validation.max3000').optional(),
     priority: z.enum(PRIORITIES).optional(),
     status: z.enum(TASK_STATUSES).optional(),
+    dueDate: optionalDateOnlySchema,
   })
   .strict()
-  .refine((value) => Object.keys(value).length > 0, 'Aucun champ à mettre à jour.');
+  .refine((value) => Object.keys(value).length > 0, 'validation.noFields');
 
 export const taskMoveSchema = z
   .object({
@@ -117,8 +141,8 @@ export const taskMoveSchema = z
 
 const noteCreateFields = {
   kind: z.enum(NOTE_KINDS).default('NOTE'),
-  title: z.string().trim().min(1, 'Le titre est requis.').max(120, '120 caractères maximum.'),
-  body: z.string().trim().max(20000, '20000 caractères maximum.').default(''),
+  title: z.string().trim().min(1, 'validation.titleRequired').max(120, 'validation.max120'),
+  body: z.string().trim().max(20000, 'validation.max20000').default(''),
   url: optionalUrlSchema,
 };
 
@@ -127,19 +151,19 @@ export const noteCreateSchema = z.object(noteCreateFields).strict();
 export const noteUpdateSchema = z
   .object({
     kind: z.enum(NOTE_KINDS).optional(),
-    title: z.string().trim().min(1, 'Le titre est requis.').max(120, '120 caractères maximum.').optional(),
-    body: z.string().trim().max(20000, '20000 caractères maximum.').optional(),
+    title: z.string().trim().min(1, 'validation.titleRequired').max(120, 'validation.max120').optional(),
+    body: z.string().trim().max(20000, 'validation.max20000').optional(),
     url: optionalUrlSchema,
   })
   .strict()
-  .refine((value) => Object.keys(value).length > 0, 'Aucun champ à mettre à jour.');
+  .refine((value) => Object.keys(value).length > 0, 'validation.noFields');
 
 export const keyCreateSchema = z
   .object({
-    name: z.string().trim().min(1, 'Le nom est requis.').max(60, '60 caractères maximum.'),
+    name: z.string().trim().min(1, 'validation.nameRequired').max(60, 'validation.max60'),
     scopes: z
       .array(z.enum(SCOPES))
-      .min(1, 'Sélectionnez au moins un scope.')
+      .min(1, 'validation.minOneScope')
       .max(SCOPES.length)
       .transform((items) => [...new Set(items)]),
     expiresInDays: z.number().int().min(1).max(365).nullable().default(90),
@@ -190,6 +214,7 @@ const taskUpsert = z
     priority: z.enum(PRIORITIES).optional(),
     status: z.enum(TASK_STATUSES).optional(),
     position: z.number().int().min(0).max(10000).optional(),
+    dueDate: optionalDateOnlySchema,
   })
   .strict();
 
@@ -234,5 +259,74 @@ export const syncSchema = z
     tasks: z.array(z.union([taskUpsert, taskMove, taskDelete])).max(200).optional(),
     notes: z.array(z.union([noteUpsert, noteDelete])).max(200).optional(),
     includeSnapshot: z.boolean().optional(),
+  })
+  .strict();
+
+/* ---------- Export / import JSON ---------- */
+
+const isoTimestampSchema = z
+  .string()
+  .trim()
+  .max(40)
+  .refine((value) => !Number.isNaN(Date.parse(value)), 'validation.isoTimestamp');
+
+const exportProjectSchema = z
+  .object({
+    id: z.number().int().positive(),
+    name: projectFields.name,
+    slug: slugSchema,
+    description: z.string().trim().max(1000).default(''),
+    stack: stackSchema.default([]),
+    repoUrl: optionalUrlSchema,
+    localUrl: optionalUrlSchema,
+    port: portSchema,
+    status: z.enum(['ACTIVE', 'ARCHIVED']).default('ACTIVE'),
+    createdAt: isoTimestampSchema.optional(),
+    updatedAt: isoTimestampSchema.optional(),
+    archivedAt: isoTimestampSchema.nullable().optional(),
+  })
+  .strict();
+
+const exportTaskSchema = z
+  .object({
+    id: z.number().int().positive(),
+    projectId: z.number().int().positive(),
+    title: z.string().trim().min(1, 'validation.titleRequired').max(160, 'validation.max160'),
+    details: z.string().trim().max(3000, 'validation.max3000').default(''),
+    priority: z.enum(PRIORITIES).default('MEDIUM'),
+    status: z.enum(TASK_STATUSES).default('TODO'),
+    position: z.number().int().min(0).max(100000).default(0),
+    dueDate: dateOnlySchema.nullable().optional(),
+    createdAt: isoTimestampSchema.optional(),
+    updatedAt: isoTimestampSchema.optional(),
+    completedAt: isoTimestampSchema.nullable().optional(),
+  })
+  .strict();
+
+const exportNoteSchema = z
+  .object({
+    id: z.number().int().positive(),
+    projectId: z.number().int().positive(),
+    kind: z.enum(NOTE_KINDS).default('NOTE'),
+    title: z.string().trim().min(1, 'validation.titleRequired').max(120, 'validation.max120'),
+    body: z.string().trim().max(20000, 'validation.max20000').default(''),
+    url: optionalUrlSchema,
+    createdAt: isoTimestampSchema.optional(),
+    updatedAt: isoTimestampSchema.optional(),
+  })
+  .strict();
+
+export const importSchema = z
+  .object({
+    format: z.literal('noyau-export', { message: 'validation.importFormat' }),
+    version: z.literal(1, { message: 'validation.importVersion' }),
+    exportedAt: isoTimestampSchema.optional(),
+    data: z
+      .object({
+        projects: z.array(exportProjectSchema).max(500, 'validation.max500Projects'),
+        tasks: z.array(exportTaskSchema).max(5000, 'validation.max5000Tasks'),
+        notes: z.array(exportNoteSchema).max(5000, 'validation.max5000Notes'),
+      })
+      .strict(),
   })
   .strict();

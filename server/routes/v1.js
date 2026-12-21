@@ -3,6 +3,7 @@ import express from 'express';
 import { z } from 'zod';
 import { config } from '../config.js';
 import { AppError, notFound } from '../errors.js';
+import { t } from '../i18n.js';
 import { parseId, parseWith } from '../validate.js';
 import {
   createRateLimiter,
@@ -37,6 +38,7 @@ import {
   applySync,
   buildSnapshot,
 } from '../services/sync.js';
+import { actorFromRequest, listProjectActivity } from '../services/activity.js';
 import {
   NOTE_KINDS,
   TASK_STATUSES,
@@ -82,6 +84,27 @@ const notesQuerySchema = z
   })
   .strict();
 
+const activityQuerySchema = z
+  .object({
+    limit: z.coerce.number().int().min(1).max(200).default(50),
+  })
+  .strict();
+
+function contextFrom(req) {
+  return { actor: actorFromRequest(req) };
+}
+
+function requireAnyReadScope(req, res, next) {
+  if (!req.apiKey?.scopes?.some((scope) => READ_SCOPES.includes(scope))) {
+    return next(
+      new AppError(403, 'insufficient_scope', t('api.readScopeRequired'), {
+        requiredAny: READ_SCOPES,
+      }),
+    );
+  }
+  return next();
+}
+
 router.use((req, res, next) => {
   res.vary('Origin');
   res.set('Cache-Control', 'no-store');
@@ -93,7 +116,7 @@ router.use((req, res, next) => {
   if (!result.allowed) {
     setRateLimitHeaders(res, result, true);
     return next(
-      new AppError(429, 'rate_limited', 'Trop de requêtes depuis cette adresse.', {
+      new AppError(429, 'rate_limited', t('api.ipRateLimited'), {
         retryAfter: result.retryAfterSec,
       }),
     );
@@ -108,7 +131,7 @@ router.use((req, res, next) => {
   setRateLimitHeaders(res, result, true);
   if (!result.allowed) {
     return next(
-      new AppError(429, 'rate_limited', 'Limite de requêtes atteinte pour cette clé.', {
+      new AppError(429, 'rate_limited', t('api.keyRateLimited'), {
         retryAfter: result.retryAfterSec,
       }),
     );
@@ -133,7 +156,7 @@ router.get('/projects', requireScope('projects:read'), (req, res) => {
 
 router.post('/projects', requireScope('projects:write'), (req, res) => {
   const data = parseWith(projectCreateSchema, req.body ?? {});
-  res.status(201).json({ data: createProject(data) });
+  res.status(201).json({ data: createProject(data, contextFrom(req)) });
 });
 
 router.get('/projects/:ref', requireScope('projects:read'), (req, res) => {
@@ -143,15 +166,22 @@ router.get('/projects/:ref', requireScope('projects:read'), (req, res) => {
 router.patch('/projects/:ref', requireScope('projects:write'), (req, res) => {
   const project = resolveProjectRef(req.params.ref);
   const data = parseWith(projectUpdateSchema, req.body ?? {});
-  res.json({ data: updateProject(project.id, data) });
+  res.json({ data: updateProject(project.id, data, contextFrom(req)) });
+});
+
+router.get('/projects/:ref/activity', requireAnyReadScope, (req, res) => {
+  const project = resolveProjectRef(req.params.ref);
+  const { limit } = parseWith(activityQuerySchema, req.query);
+  const activity = listProjectActivity(project.id, limit);
+  res.json({ data: activity, meta: { count: activity.length } });
 });
 
 /* ---------- Tasks ---------- */
 
 function taskInProject(project, rawTaskId) {
-  const id = parseId(rawTaskId, 'Tâche');
+  const id = parseId(rawTaskId, 'labels.task');
   const task = getTaskById(id);
-  if (task.projectId !== project.id) throw notFound('Tâche introuvable dans ce projet.');
+  if (task.projectId !== project.id) throw notFound(t('errors.taskInProjectNotFound'));
   return task;
 }
 
@@ -165,35 +195,35 @@ router.get('/projects/:ref/tasks', requireScope('tasks:read'), (req, res) => {
 router.post('/projects/:ref/tasks', requireScope('tasks:write'), (req, res) => {
   const project = resolveProjectRef(req.params.ref);
   const data = parseWith(taskCreateSchema, req.body ?? {});
-  res.status(201).json({ data: createTask(project.id, data) });
+  res.status(201).json({ data: createTask(project.id, data, contextFrom(req)) });
 });
 
 router.patch('/projects/:ref/tasks/:taskId', requireScope('tasks:write'), (req, res) => {
   const project = resolveProjectRef(req.params.ref);
   const task = taskInProject(project, req.params.taskId);
   const data = parseWith(taskUpdateSchema, req.body ?? {});
-  res.json({ data: updateTask(task.id, data) });
+  res.json({ data: updateTask(task.id, data, contextFrom(req)) });
 });
 
 router.post('/projects/:ref/tasks/:taskId/move', requireScope('tasks:write'), (req, res) => {
   const project = resolveProjectRef(req.params.ref);
   const task = taskInProject(project, req.params.taskId);
   const data = parseWith(taskMoveSchema, req.body ?? {});
-  res.json({ data: moveTask(task.id, data) });
+  res.json({ data: moveTask(task.id, data, contextFrom(req)) });
 });
 
 router.delete('/projects/:ref/tasks/:taskId', requireScope('tasks:write'), (req, res) => {
   const project = resolveProjectRef(req.params.ref);
   const task = taskInProject(project, req.params.taskId);
-  res.json({ data: deleteTask(task.id) });
+  res.json({ data: deleteTask(task.id, contextFrom(req)) });
 });
 
 /* ---------- Notes ---------- */
 
 function noteInProject(project, rawNoteId) {
-  const id = parseId(rawNoteId, 'Note');
+  const id = parseId(rawNoteId, 'labels.note');
   const note = getNoteById(id);
-  if (note.projectId !== project.id) throw notFound('Note introuvable dans ce projet.');
+  if (note.projectId !== project.id) throw notFound(t('errors.noteInProjectNotFound'));
   return note;
 }
 
@@ -207,20 +237,20 @@ router.get('/projects/:ref/notes', requireScope('notes:read'), (req, res) => {
 router.post('/projects/:ref/notes', requireScope('notes:write'), (req, res) => {
   const project = resolveProjectRef(req.params.ref);
   const data = parseWith(noteCreateSchema, req.body ?? {});
-  res.status(201).json({ data: createNote(project.id, data) });
+  res.status(201).json({ data: createNote(project.id, data, contextFrom(req)) });
 });
 
 router.patch('/projects/:ref/notes/:noteId', requireScope('notes:write'), (req, res) => {
   const project = resolveProjectRef(req.params.ref);
   const note = noteInProject(project, req.params.noteId);
   const data = parseWith(noteUpdateSchema, req.body ?? {});
-  res.json({ data: updateNote(note.id, data) });
+  res.json({ data: updateNote(note.id, data, contextFrom(req)) });
 });
 
 router.delete('/projects/:ref/notes/:noteId', requireScope('notes:write'), (req, res) => {
   const project = resolveProjectRef(req.params.ref);
   const note = noteInProject(project, req.params.noteId);
-  res.json({ data: deleteNote(note.id) });
+  res.json({ data: deleteNote(note.id, contextFrom(req)) });
 });
 
 /* ---------- Bulk sync ---------- */
@@ -237,20 +267,20 @@ router.post('/sync', (req, res) => {
   if (payload.tasks?.length && !scopes.includes('tasks:write')) missing.push('tasks:write');
   if (payload.notes?.length && !scopes.includes('notes:write')) missing.push('notes:write');
   if (missing.length) {
-    throw new AppError(403, 'insufficient_scope', `Scopes requis : ${missing.join(', ')}.`, { required: missing });
+    throw new AppError(403, 'insufficient_scope', t('api.scopesRequired', { scopes: missing.join(', ') }), { required: missing });
   }
   if (payload.includeSnapshot && !scopes.some((scope) => READ_SCOPES.includes(scope))) {
-    throw new AppError(403, 'insufficient_scope', 'Le snapshot requiert au moins un scope de lecture.', {
+    throw new AppError(403, 'insufficient_scope', t('api.snapshotReadScope'), {
       requiredAny: READ_SCOPES,
     });
   }
-  const data = applySync(payload);
+  const data = applySync(payload, contextFrom(req));
   if (payload.includeSnapshot) data.snapshot = buildSnapshot(scopes);
   res.json({ data });
 });
 
 router.use((req, res, next) => {
-  next(new AppError(404, 'not_found', 'Route API inconnue.'));
+  next(new AppError(404, 'not_found', t('errors.routeApi')));
 });
 
 export default router;

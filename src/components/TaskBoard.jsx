@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  CalendarDays,
   GripVertical,
   Pencil,
   Plus,
@@ -10,20 +11,45 @@ import {
 } from 'lucide-react';
 import { api, describeError, isAuthError } from '../lib/api.js';
 import {
-  PRIORITY_META,
-  STATUS_LABELS,
-  TASK_COLUMNS,
+  formatDate,
+  formatDueDate,
+  getPriorityMeta,
+  getStatusLabels,
+  getTaskColumns,
+  dueState,
   pad2,
 } from '../lib/format.js';
+import { useI18n } from '../lib/i18n.jsx';
 import { FormError, Modal, PriorityBadge } from './ui.jsx';
 import { useToast } from './Toast.jsx';
 
 const PRIORITY_OPTIONS = ['HIGH', 'MEDIUM', 'LOW'];
 
+function TaskDue({ task }) {
+  const { t, lang } = useI18n();
+  if (!task.dueDate) return null;
+  const state = dueState(task.dueDate, task.status === 'DONE');
+  const formatted = formatDueDate(task.dueDate, lang);
+  const label = state === 'overdue'
+    ? t('taskBoard.overdueFlag', { date: formatted })
+    : state === 'today'
+      ? t('taskBoard.todayFlag')
+      : formatted;
+  return (
+    <span className={`task-due is-${state}`} title={t('taskBoard.dueTitle', { date: formatted })}>
+      <CalendarDays size={12} aria-hidden="true" />
+      <span>{label}</span>
+    </span>
+  );
+}
+
 function TaskComposer({ projectId, status, onCreated, onCancel, onAuthLost }) {
+  const { t } = useI18n();
+  const priorityMeta = getPriorityMeta(t);
   const [title, setTitle] = useState('');
   const [details, setDetails] = useState('');
   const [priority, setPriority] = useState('MEDIUM');
+  const [dueDate, setDueDate] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
@@ -32,14 +58,14 @@ function TaskComposer({ projectId, status, onCreated, onCancel, onAuthLost }) {
     setError('');
     const cleanTitle = title.trim();
     if (!cleanTitle) {
-      setError('Le titre de la tâche est requis.');
+      setError(t('taskBoard.titleRequired'));
       return;
     }
     setBusy(true);
     try {
       await api(`/api/app/projects/${projectId}/tasks`, {
         method: 'POST',
-        body: { title: cleanTitle, details: details.trim(), priority, status },
+        body: { title: cleanTitle, details: details.trim(), priority, status, dueDate: dueDate || null },
       });
       await onCreated();
     } catch (submitError) {
@@ -65,38 +91,38 @@ function TaskComposer({ projectId, status, onCreated, onCancel, onAuthLost }) {
       noValidate
     >
       <div className="composer-head">
-        <span>NOUVELLE TÂCHE</span>
-        <button type="button" className="icon-btn icon-btn-sm" onClick={onCancel} aria-label="Fermer le formulaire">
+        <span>{t('taskBoard.composerTitle')}</span>
+        <button type="button" className="icon-btn icon-btn-sm" onClick={onCancel} aria-label={t('taskBoard.composerClose')}>
           <X size={14} aria-hidden="true" />
         </button>
       </div>
       <FormError message={error} />
       <label className="field">
-        <span className="field-label">Titre <em>*</em></span>
+        <span className="field-label">{t('taskBoard.titleLabel')} <em>*</em></span>
         <input
           type="text"
           value={title}
           onChange={(event) => setTitle(event.target.value)}
           maxLength={160}
-          placeholder="Ex. Brancher le reconnect MQTT"
+          placeholder={t('taskBoard.titlePlaceholder')}
           autoFocus
           disabled={busy}
         />
       </label>
       <label className="field">
-        <span className="field-label">Contexte <small>optionnel</small></span>
+        <span className="field-label">{t('taskBoard.contextLabel')} <small>{t('common.optional')}</small></span>
         <textarea
           value={details}
           onChange={(event) => setDetails(event.target.value)}
           rows={2}
           maxLength={3000}
-          placeholder="Critère d’acceptation, fichier concerné, piège à éviter…"
+          placeholder={t('taskBoard.contextPlaceholder')}
           disabled={busy}
         />
       </label>
       <div className="field">
-        <span className="field-label">Priorité</span>
-        <div className="segmented segmented-priority" role="group" aria-label="Priorité">
+        <span className="field-label">{t('taskBoard.priorityLabel')}</span>
+        <div className="segmented segmented-priority" role="group" aria-label={t('taskBoard.priorityLabel')}>
           {PRIORITY_OPTIONS.map((value) => (
             <button
               key={value}
@@ -106,15 +132,24 @@ function TaskComposer({ projectId, status, onCreated, onCancel, onAuthLost }) {
               onClick={() => setPriority(value)}
               disabled={busy}
             >
-              {PRIORITY_META[value].short} <span>{PRIORITY_META[value].label}</span>
+              {priorityMeta[value].short} <span>{priorityMeta[value].label}</span>
             </button>
           ))}
         </div>
       </div>
+      <label className="field">
+        <span className="field-label">{t('taskBoard.dueLabel')} <small>{t('common.optionalF')}</small></span>
+        <input
+          type="date"
+          value={dueDate}
+          onChange={(event) => setDueDate(event.target.value)}
+          disabled={busy}
+        />
+      </label>
       <div className="composer-actions">
-        <button type="button" className="text-btn" onClick={onCancel} disabled={busy}>Annuler</button>
+        <button type="button" className="text-btn" onClick={onCancel} disabled={busy}>{t('common.cancel')}</button>
         <button type="submit" className="btn btn-primary btn-sm" disabled={busy}>
-          {busy ? 'Ajout…' : 'Ajouter la tâche'}
+          {busy ? t('taskBoard.adding') : t('taskBoard.addTask')}
         </button>
       </div>
     </form>
@@ -122,11 +157,15 @@ function TaskComposer({ projectId, status, onCreated, onCancel, onAuthLost }) {
 }
 
 function TaskEditModal({ task, onClose, onChanged, onAuthLost }) {
+  const { t, lang } = useI18n();
+  const priorityMeta = getPriorityMeta(t);
+  const columns = getTaskColumns(t);
   const [form, setForm] = useState({
     title: task.title,
     details: task.details,
     priority: task.priority,
     status: task.status,
+    dueDate: task.dueDate ?? '',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -138,7 +177,7 @@ function TaskEditModal({ task, onClose, onChanged, onAuthLost }) {
     setError('');
     const title = form.title.trim();
     if (!title) {
-      setError('Le titre de la tâche est requis.');
+      setError(t('taskBoard.titleRequired'));
       return;
     }
     setBusy(true);
@@ -150,9 +189,10 @@ function TaskEditModal({ task, onClose, onChanged, onAuthLost }) {
           details: form.details.trim(),
           priority: form.priority,
           status: form.status,
+          dueDate: form.dueDate || null,
         },
       });
-      await onChanged('Tâche mise à jour.');
+      await onChanged(t('taskBoard.updatedToast'));
       onClose();
     } catch (submitError) {
       if (isAuthError(submitError)) {
@@ -169,7 +209,7 @@ function TaskEditModal({ task, onClose, onChanged, onAuthLost }) {
     setBusy(true);
     try {
       await api(`/api/app/tasks/${task.id}`, { method: 'DELETE' });
-      await onChanged('Tâche supprimée.');
+      await onChanged(t('taskBoard.deletedToast'));
       onClose();
     } catch (deleteError) {
       if (isAuthError(deleteError)) {
@@ -184,8 +224,8 @@ function TaskEditModal({ task, onClose, onChanged, onAuthLost }) {
 
   return (
     <Modal
-      kicker={`TÂCHE / T—${pad2(task.id)}`}
-      title="Modifier la tâche"
+      kicker={t('taskBoard.editKicker', { id: pad2(task.id) })}
+      title={t('taskBoard.editTitle')}
       onClose={onClose}
       footer={(
         <>
@@ -193,24 +233,24 @@ function TaskEditModal({ task, onClose, onChanged, onAuthLost }) {
             {!confirmDelete ? (
               <button type="button" className="btn btn-ghost btn-danger-ghost" onClick={() => setConfirmDelete(true)} disabled={busy}>
                 <Trash2 size={14} aria-hidden="true" />
-                <span>Supprimer</span>
+                <span>{t('common.delete')}</span>
               </button>
             ) : (
               <div className="delete-confirm">
-                <span>Supprimer définitivement ?</span>
+                <span>{t('taskBoard.deleteConfirm')}</span>
                 <button type="button" className="btn btn-sm btn-danger" onClick={remove} disabled={busy}>
-                  {busy ? 'Suppression…' : 'Confirmer'}
+                  {busy ? t('common.deleting') : t('common.confirm')}
                 </button>
                 <button type="button" className="text-btn" onClick={() => setConfirmDelete(false)} disabled={busy}>
-                  Non
+                  {t('common.no')}
                 </button>
               </div>
             )}
           </div>
           <div className="modal-foot-actions">
-            <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>Annuler</button>
+            <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>{t('common.cancel')}</button>
             <button type="submit" form={formId} className="btn btn-primary" disabled={busy}>
-              {busy && !confirmDelete ? 'Enregistrement…' : 'Enregistrer'}
+              {busy && !confirmDelete ? t('common.saving') : t('common.save')}
             </button>
           </div>
         </>
@@ -219,7 +259,7 @@ function TaskEditModal({ task, onClose, onChanged, onAuthLost }) {
       <form id={formId} className="form-stack" onSubmit={submit} noValidate>
         <FormError message={error} />
         <label className="field">
-          <span className="field-label">Titre <em>*</em></span>
+          <span className="field-label">{t('taskBoard.titleLabel')} <em>*</em></span>
           <input
             type="text"
             value={form.title}
@@ -230,20 +270,20 @@ function TaskEditModal({ task, onClose, onChanged, onAuthLost }) {
           />
         </label>
         <label className="field">
-          <span className="field-label">Contexte & détails <small>optionnel</small></span>
+          <span className="field-label">{t('taskBoard.detailsLabel')} <small>{t('common.optional')}</small></span>
           <textarea
             value={form.details}
             onChange={(event) => setForm((current) => ({ ...current, details: event.target.value }))}
             rows={5}
             maxLength={3000}
-            placeholder="Critère d’acceptation, notes d’implémentation, lien utile…"
+            placeholder={t('taskBoard.detailsPlaceholder')}
             disabled={busy}
           />
         </label>
         <div className="form-grid form-grid-2">
           <div className="field">
-            <span className="field-label">Priorité</span>
-            <div className="segmented segmented-priority" role="group" aria-label="Priorité">
+            <span className="field-label">{t('taskBoard.priorityLabel')}</span>
+            <div className="segmented segmented-priority" role="group" aria-label={t('taskBoard.priorityLabel')}>
               {PRIORITY_OPTIONS.map((value) => (
                 <button
                   key={value}
@@ -253,15 +293,15 @@ function TaskEditModal({ task, onClose, onChanged, onAuthLost }) {
                   onClick={() => setForm((current) => ({ ...current, priority: value }))}
                   disabled={busy}
                 >
-                  {PRIORITY_META[value].short} <span>{PRIORITY_META[value].label}</span>
+                  {priorityMeta[value].short} <span>{priorityMeta[value].label}</span>
                 </button>
               ))}
             </div>
           </div>
           <div className="field">
-            <span className="field-label">Colonne</span>
-            <div className="segmented segmented-status" role="group" aria-label="Statut">
-              {TASK_COLUMNS.map((column) => (
+            <span className="field-label">{t('taskBoard.columnLabel')}</span>
+            <div className="segmented segmented-status" role="group" aria-label={t('taskBoard.statusAria')}>
+              {columns.map((column) => (
                 <button
                   key={column.status}
                   type="button"
@@ -276,9 +316,37 @@ function TaskEditModal({ task, onClose, onChanged, onAuthLost }) {
             </div>
           </div>
         </div>
+        <div className="form-grid form-grid-2">
+          <label className="field">
+            <span className="field-label">{t('taskBoard.dueLabel')} <small>{t('common.optionalF')}</small></span>
+            <input
+              type="date"
+              value={form.dueDate}
+              onChange={(event) => setForm((current) => ({ ...current, dueDate: event.target.value }))}
+              disabled={busy}
+            />
+            {form.dueDate && (
+              <button
+                type="button"
+                className="text-btn task-due-clear"
+                onClick={() => setForm((current) => ({ ...current, dueDate: '' }))}
+                disabled={busy}
+              >
+                {t('taskBoard.clearDue')}
+              </button>
+            )}
+          </label>
+          <div className="task-due-edit-note">
+            <span className="field-label">{t('taskBoard.stateLabel')}</span>
+            {form.dueDate
+              ? <TaskDue task={{ dueDate: form.dueDate, status: form.status }} />
+              : <span className="task-due-none">{t('taskBoard.noDue')}</span>}
+          </div>
+        </div>
         <div className="task-meta-line">
-          <span>CRÉÉE LE <strong>{new Date(task.createdAt).toLocaleDateString('fr-FR')}</strong></span>
-          {task.completedAt && <span>TERMINÉE LE <strong>{new Date(task.completedAt).toLocaleDateString('fr-FR')}</strong></span>}
+          <span>{t('taskBoard.createdOn')} <strong>{formatDate(task.createdAt, lang)}</strong></span>
+          {form.dueDate && <span>{t('taskBoard.dueMeta')} <strong>{formatDueDate(form.dueDate, lang)}</strong></span>}
+          {task.completedAt && <span>{t('taskBoard.completedOn')} <strong>{formatDate(task.completedAt, lang)}</strong></span>}
         </div>
       </form>
     </Modal>
@@ -286,6 +354,9 @@ function TaskEditModal({ task, onClose, onChanged, onAuthLost }) {
 }
 
 export default function TaskBoard({ project, tasks, onChanged, onAuthLost, focusId }) {
+  const { t } = useI18n();
+  const columns = getTaskColumns(t);
+  const statusLabels = getStatusLabels(t);
   const [composer, setComposer] = useState(null);
   const [editing, setEditing] = useState(null);
   const [draggedId, setDraggedId] = useState(null);
@@ -312,7 +383,7 @@ export default function TaskBoard({ project, tasks, onChanged, onAuthLost, focus
     setBusyId(task.id);
     try {
       await api(`/api/app/tasks/${task.id}/move`, { method: 'POST', body: { status: targetStatus } });
-      await onChanged(`Tâche déplacée vers « ${STATUS_LABELS[targetStatus]} ».`);
+      await onChanged(t('taskBoard.moveToast', { status: statusLabels[targetStatus] }));
     } catch (moveError) {
       if (isAuthError(moveError)) {
         onAuthLost(moveError);
@@ -336,14 +407,14 @@ export default function TaskBoard({ project, tasks, onChanged, onAuthLost, focus
   return (
     <div className="board-wrap">
       <div className="board-help">
-        <span><kbd>Glisser</kbd> une carte ou utiliser les flèches pour changer de colonne.</span>
-        <span className="mono">{pad2(tasks.length)} TÂCHE{tasks.length > 1 ? 'S' : ''}</span>
+        <span><kbd>{t('taskBoard.dragHelp')}</kbd> {t('taskBoard.dragHelpRest')}</span>
+        <span className="mono">{t('taskBoard.taskCount', { count: tasks.length, padded: pad2(tasks.length) })}</span>
       </div>
 
       <div className="board">
-        {TASK_COLUMNS.map((column) => {
+        {columns.map((column) => {
           const columnTasks = tasks.filter((task) => task.status === column.status);
-          const columnIndex = TASK_COLUMNS.findIndex((item) => item.status === column.status);
+          const columnIndex = columns.findIndex((item) => item.status === column.status);
           const isOver = dragOver === column.status && draggedId !== null;
 
           return (
@@ -382,8 +453,8 @@ export default function TaskBoard({ project, tasks, onChanged, onAuthLost, focus
                 )}
 
                 {columnTasks.map((task) => {
-                  const previousColumn = columnIndex > 0 ? TASK_COLUMNS[columnIndex - 1] : null;
-                  const nextColumn = columnIndex < TASK_COLUMNS.length - 1 ? TASK_COLUMNS[columnIndex + 1] : null;
+                  const previousColumn = columnIndex > 0 ? columns[columnIndex - 1] : null;
+                  const nextColumn = columnIndex < columns.length - 1 ? columns[columnIndex + 1] : null;
                   const isBusy = busyId === task.id;
                   const classes = [
                     'task-card',
@@ -413,29 +484,31 @@ export default function TaskBoard({ project, tasks, onChanged, onAuthLost, focus
                         <PriorityBadge priority={task.priority} />
                         <span className="task-card-id">
                           <span className="mono">T—{pad2(task.id)}</span>
-                          <span className="task-grip" title="Glisser pour changer de colonne" aria-hidden="true">
+                          <span className="task-grip" title={t('taskBoard.gripTitle')} aria-hidden="true">
                             <GripVertical size={15} />
                           </span>
                         </span>
                       </div>
 
                       <h4 className="task-card-title">
-                        <button type="button" onClick={() => setEditing(task)} title="Modifier la tâche">
+                        <button type="button" onClick={() => setEditing(task)} title={t('taskBoard.editTaskTitle')}>
                           {task.title}
                         </button>
                       </h4>
 
                       {task.details && <p className="task-card-details">{task.details}</p>}
 
+                      <TaskDue task={task} />
+
                       <div className="task-card-foot">
-                        <div className="task-move" role="group" aria-label={`Déplacer « ${task.title} »`}>
+                        <div className="task-move" role="group" aria-label={t('taskBoard.moveGroupAria', { title: task.title })}>
                           <button
                             type="button"
                             className="icon-btn icon-btn-sm"
                             disabled={!previousColumn || isBusy || busyId !== null}
                             onClick={() => previousColumn && moveTask(task, previousColumn.status)}
-                            aria-label={previousColumn ? `Déplacer vers ${previousColumn.label}` : 'Déjà dans la première colonne'}
-                            title={previousColumn ? `Déplacer vers ${previousColumn.label}` : 'Première colonne'}
+                            aria-label={previousColumn ? t('taskBoard.moveTo', { column: previousColumn.label }) : t('taskBoard.firstColumnAria')}
+                            title={previousColumn ? t('taskBoard.moveTo', { column: previousColumn.label }) : t('taskBoard.firstColumn')}
                           >
                             <ArrowLeft size={15} aria-hidden="true" />
                           </button>
@@ -444,15 +517,15 @@ export default function TaskBoard({ project, tasks, onChanged, onAuthLost, focus
                             className="icon-btn icon-btn-sm"
                             disabled={!nextColumn || isBusy || busyId !== null}
                             onClick={() => nextColumn && moveTask(task, nextColumn.status)}
-                            aria-label={nextColumn ? `Déplacer vers ${nextColumn.label}` : 'Déjà dans la dernière colonne'}
-                            title={nextColumn ? `Déplacer vers ${nextColumn.label}` : 'Dernière colonne'}
+                            aria-label={nextColumn ? t('taskBoard.moveTo', { column: nextColumn.label }) : t('taskBoard.lastColumnAria')}
+                            title={nextColumn ? t('taskBoard.moveTo', { column: nextColumn.label }) : t('taskBoard.lastColumn')}
                           >
                             <ArrowRight size={15} aria-hidden="true" />
                           </button>
                         </div>
                         <button type="button" className="task-edit-btn" onClick={() => setEditing(task)}>
                           <Pencil size={12} aria-hidden="true" />
-                          <span>Modifier</span>
+                          <span>{t('common.edit')}</span>
                         </button>
                       </div>
                     </article>
@@ -467,7 +540,7 @@ export default function TaskBoard({ project, tasks, onChanged, onAuthLost, focus
                     onCancel={() => setComposer(null)}
                     onAuthLost={onAuthLost}
                     onCreated={async () => {
-                      await onChanged('Tâche ajoutée.');
+                      await onChanged(t('taskBoard.addedToast'));
                       setComposer(null);
                     }}
                   />
@@ -477,7 +550,7 @@ export default function TaskBoard({ project, tasks, onChanged, onAuthLost, focus
               {composer !== column.status && (
                 <button type="button" className="col-add" onClick={() => setComposer(column.status)}>
                   <Plus size={15} aria-hidden="true" />
-                  <span>Ajouter une tâche</span>
+                  <span>{t('taskBoard.addTaskShort')}</span>
                 </button>
               )}
             </section>

@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { OAuth2Client } from 'google-auth-library';
 import { config } from '../config.js';
 import { AppError, errorBody } from '../errors.js';
+import { localizeUserDisplayName, t } from '../i18n.js';
 import { parseWith } from '../validate.js';
 import {
   OAUTH_COOKIE_PATH,
@@ -28,7 +29,7 @@ function limitAuth(req, res, next) {
   if (req.path.startsWith('/google')) {
     return res.redirect(302, '/?auth=rate');
   }
-  return res.status(429).json(errorBody('rate_limited', 'Trop de tentatives. Réessayez dans quelques minutes.', {
+  return res.status(429).json(errorBody('rate_limited', t('auth.tooManyAttempts'), {
     retryAfter: result.retryAfterSec,
   }));
 }
@@ -54,7 +55,7 @@ router.get('/config', (req, res) => {
 router.get('/me', requireSession, (req, res) => {
   res.json({
     data: {
-      user: { email: req.session.email, name: req.session.name },
+      user: { email: req.session.email, name: localizeUserDisplayName(req.session.name, 'user') },
       csrfToken: req.session.csrf_token,
       expiresAt: req.session.expires_at,
     },
@@ -157,13 +158,13 @@ router.get('/google/callback', limitAuth, async (req, res) => {
 // Local preview only. createSession is never reachable here when NODE_ENV=production.
 router.post('/dev', limitAuth, express.json({ limit: '4kb', strict: true }), (req, res) => {
   if (!config.devLoginEmail || config.isProduction) {
-    throw new AppError(404, 'not_found', 'Route inconnue.');
+    throw new AppError(404, 'not_found', t('errors.routeUnknown'));
   }
   const { email } = parseWith(devLoginSchema, req.body ?? {});
   if (email !== config.devLoginEmail || !config.allowedEmails.has(email)) {
-    throw new AppError(403, 'email_not_allowed', 'Cette adresse n’est pas autorisée en mode local.');
+    throw new AppError(403, 'email_not_allowed', t('auth.devNotAllowed'));
   }
-  createSession(res, { email, name: 'Développeur local' });
+  createSession(res, { email, name: t('auth.localDevName') });
   res.json({ data: { ok: true } });
 });
 

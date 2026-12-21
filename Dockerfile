@@ -28,7 +28,7 @@ LABEL org.opencontainers.image.title="NOYAU — Dev Console" \
       org.opencontainers.image.description="Tableau de bord développeur personnel : projets, tâches, notes, clés API et API REST pour agents IA." \
       org.opencontainers.image.source="https://github.com/nexos20lv/noyau" \
       org.opencontainers.image.url="https://github.com/nexos20lv/noyau" \
-      org.opencontainers.image.documentation="https://github.com/nexos20lv/noyau#10-déploiement-docker" \
+      org.opencontainers.image.documentation="https://github.com/nexos20lv/noyau#10-docker-deployment" \
       org.opencontainers.image.licenses="MIT"
 
 ENV NODE_ENV=production \
@@ -43,6 +43,8 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY server ./server
 COPY scripts ./scripts
+COPY bin ./bin
+COPY cli ./cli
 
 RUN mkdir -p /data && chown -R node:node /data
 USER node

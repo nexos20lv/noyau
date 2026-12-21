@@ -1,3 +1,5 @@
+import { getClientLanguage, translate } from './i18n.js';
+
 let csrfToken = '';
 
 export function setCsrfToken(value) {
@@ -17,7 +19,8 @@ export class ApiError extends Error {
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 export async function api(path, { method = 'GET', body, signal } = {}) {
-  const headers = { Accept: 'application/json' };
+  const lang = getClientLanguage();
+  const headers = { Accept: 'application/json', 'Accept-Language': lang };
   const upperMethod = method.toUpperCase();
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   if (!SAFE_METHODS.has(upperMethod) && csrfToken) headers['X-CSRF-Token'] = csrfToken;
@@ -33,7 +36,7 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
     });
   } catch (error) {
     if (error?.name === 'AbortError') throw error;
-    throw new ApiError(0, 'network_error', 'Connexion au serveur impossible.');
+    throw new ApiError(0, 'network_error', translate(lang, 'errors.network'));
   }
 
   let payload = null;
@@ -50,11 +53,42 @@ export async function api(path, { method = 'GET', body, signal } = {}) {
     throw new ApiError(
       response.status,
       detail?.code || 'http_error',
-      detail?.message || 'La requête a échoué.',
+      detail?.message || translate(lang, 'errors.requestFailed'),
       detail?.details,
     );
   }
   return payload?.data ?? null;
+}
+
+export async function apiBlob(path) {
+  const lang = getClientLanguage();
+  let response;
+  try {
+    response = await fetch(path, {
+      headers: { Accept: 'application/json', 'Accept-Language': lang },
+      credentials: 'same-origin',
+    });
+  } catch {
+    throw new ApiError(0, 'network_error', translate(lang, 'errors.network'));
+  }
+  if (!response.ok) {
+    let payload = null;
+    try {
+      payload = await response.json();
+    } catch {
+      payload = null;
+    }
+    const detail = payload?.error;
+    throw new ApiError(
+      response.status,
+      detail?.code || 'http_error',
+      detail?.message || translate(lang, 'errors.requestFailed'),
+      detail?.details,
+    );
+  }
+  const disposition = response.headers.get('content-disposition') || '';
+  const match = /filename="([^"]+)"/.exec(disposition);
+  return { blob: await response.blob(), filename: match?.[1] || 'noyau-export.json' };
 }
 
 export function describeError(error) {
@@ -66,7 +100,7 @@ export function describeError(error) {
     return error.message;
   }
   if (error?.message) return error.message;
-  return 'Une erreur inattendue est survenue.';
+  return translate(getClientLanguage(), 'errors.unexpected');
 }
 
 export function isAuthError(error) {

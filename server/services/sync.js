@@ -1,5 +1,6 @@
 import { db } from '../db.js';
 import { AppError, notFound, validationError } from '../errors.js';
+import { t } from '../i18n.js';
 import {
   createProject,
   getProjectRow,
@@ -44,7 +45,7 @@ export function buildSnapshot(scopes) {
     sections += 1;
   }
   if (!sections) {
-    throw new AppError(403, 'insufficient_scope', 'Cette opération requiert au moins un scope de lecture.', {
+    throw new AppError(403, 'insufficient_scope', t('api.readScopeRequired'), {
       requiredAny: READ_SCOPES,
     });
   }
@@ -60,22 +61,22 @@ function pickDefined(source, keys) {
 }
 
 const PROJECT_FIELDS = ['name', 'slug', 'description', 'stack', 'repoUrl', 'localUrl', 'port', 'status'];
-const TASK_FIELDS = ['title', 'details', 'priority', 'status'];
+const TASK_FIELDS = ['title', 'details', 'priority', 'status', 'dueDate'];
 const NOTE_FIELDS = ['kind', 'title', 'body', 'url'];
 
 function findProjectForUpsert(ref) {
   if (typeof ref === 'number') {
     const row = getProjectRow(ref);
-    if (!row) throw notFound('Projet introuvable.');
+    if (!row) throw notFound(t('errors.projectNotFound'));
     return row;
   }
   return getProjectRowBySlug(ref);
 }
 
-function applyProjectOp(op) {
+function applyProjectOp(op, context) {
   if (op.op === 'archive' || op.op === 'restore') {
     const project = resolveProjectRef(op.ref);
-    updateProject(project.id, { status: op.op === 'archive' ? 'ARCHIVED' : 'ACTIVE' });
+    updateProject(project.id, { status: op.op === 'archive' ? 'ARCHIVED' : 'ACTIVE' }, context);
     return;
   }
 
@@ -83,49 +84,49 @@ function applyProjectOp(op) {
   const existing = op.ref !== undefined ? findProjectForUpsert(op.ref) : null;
 
   if (existing) {
-    updateProject(existing.id, patch);
+    updateProject(existing.id, patch, context);
     return;
   }
 
   if (op.ref !== undefined && typeof op.ref === 'number') {
-    throw notFound('Projet introuvable.');
+    throw notFound(t('errors.projectNotFound'));
   }
   if (!op.name) {
-    throw validationError('Le nom est requis pour créer un projet.', [
-      { path: ['projects', 'name'], message: 'Nom requis pour un nouveau projet.' },
+    throw validationError(t('sync.projectNameRequired'), [
+      { path: ['projects', 'name'], message: t('sync.projectNameDetail') },
     ]);
   }
   const slug = patch.slug ?? (typeof op.ref === 'string' ? op.ref : undefined);
-  createProject({ ...patch, name: op.name, ...(slug ? { slug } : {}) });
+  createProject({ ...patch, name: op.name, ...(slug ? { slug } : {}) }, context);
 }
 
-function runTaskUpsert(op) {
+function runTaskUpsert(op, context) {
   if (op.id !== undefined) {
     const existing = getTaskById(op.id);
     if (op.project !== undefined) {
       const project = resolveProjectRef(op.project);
       if (project.id !== existing.projectId) {
-        throw validationError('La tâche n’appartient pas à ce projet.', [
-          { path: ['tasks', 'project'], message: 'Projet incompatible avec la tâche ciblée.' },
+        throw validationError(t('sync.taskNotInProject'), [
+          { path: ['tasks', 'project'], message: t('sync.taskProjectMismatch') },
         ]);
       }
     }
     const patch = pickDefined(op, TASK_FIELDS);
-    updateTask(op.id, patch);
+    updateTask(op.id, patch, context);
     if (op.position !== undefined) {
-      moveTask(op.id, { status: op.status ?? existing.status, position: op.position });
+      moveTask(op.id, { status: op.status ?? existing.status, position: op.position }, context);
     }
     return;
   }
 
   if (op.project === undefined) {
-    throw validationError('Le projet est requis pour créer une tâche.', [
-      { path: ['tasks', 'project'], message: 'Projet requis.' },
+    throw validationError(t('sync.projectRequiredTask'), [
+      { path: ['tasks', 'project'], message: t('sync.projectRequiredDetail') },
     ]);
   }
   if (!op.title) {
-    throw validationError('Le titre est requis pour créer une tâche.', [
-      { path: ['tasks', 'title'], message: 'Titre requis.' },
+    throw validationError(t('sync.titleRequiredTask'), [
+      { path: ['tasks', 'title'], message: t('sync.titleRequiredDetail') },
     ]);
   }
   const project = resolveProjectRef(op.project);
@@ -134,35 +135,36 @@ function runTaskUpsert(op) {
     details: op.details ?? '',
     priority: op.priority ?? 'MEDIUM',
     status: op.status ?? 'TODO',
-  });
+    dueDate: op.dueDate ?? null,
+  }, context);
   if (op.position !== undefined) {
-    moveTask(created.id, { status: created.status, position: op.position });
+    moveTask(created.id, { status: created.status, position: op.position }, context);
   }
 }
 
-function runNoteUpsert(op) {
+function runNoteUpsert(op, context) {
   if (op.id !== undefined) {
     const existing = getNoteById(op.id);
     if (op.project !== undefined) {
       const project = resolveProjectRef(op.project);
       if (project.id !== existing.projectId) {
-        throw validationError('La note n’appartient pas à ce projet.', [
-          { path: ['notes', 'project'], message: 'Projet incompatible avec la note ciblée.' },
+        throw validationError(t('sync.noteNotInProject'), [
+          { path: ['notes', 'project'], message: t('sync.noteProjectMismatch') },
         ]);
       }
     }
-    updateNote(op.id, pickDefined(op, NOTE_FIELDS));
+    updateNote(op.id, pickDefined(op, NOTE_FIELDS), context);
     return;
   }
 
   if (op.project === undefined) {
-    throw validationError('Le projet est requis pour créer une note.', [
-      { path: ['notes', 'project'], message: 'Projet requis.' },
+    throw validationError(t('sync.projectRequiredNote'), [
+      { path: ['notes', 'project'], message: t('sync.projectRequiredDetail') },
     ]);
   }
   if (!op.title) {
-    throw validationError('Le titre est requis pour créer une note.', [
-      { path: ['notes', 'title'], message: 'Titre requis.' },
+    throw validationError(t('sync.titleRequiredNote'), [
+      { path: ['notes', 'title'], message: t('sync.titleRequiredDetail') },
     ]);
   }
   const project = resolveProjectRef(op.project);
@@ -171,25 +173,25 @@ function runNoteUpsert(op) {
     title: op.title,
     body: op.body ?? '',
     url: op.url,
-  });
+  }, context);
 }
 
-export const applySync = db.transaction((payload) => {
+export const applySync = db.transaction((payload, context = {}) => {
   const projectOps = payload.projects ?? [];
   const taskOps = payload.tasks ?? [];
   const noteOps = payload.notes ?? [];
 
-  for (const op of projectOps) applyProjectOp(op);
+  for (const op of projectOps) applyProjectOp(op, context);
 
   for (const op of taskOps) {
-    if (op.op === 'delete') deleteTask(op.id);
-    else if (op.op === 'move') moveTask(op.id, { status: op.status, position: op.position });
-    else runTaskUpsert(op);
+    if (op.op === 'delete') deleteTask(op.id, context);
+    else if (op.op === 'move') moveTask(op.id, { status: op.status, position: op.position }, context);
+    else runTaskUpsert(op, context);
   }
 
   for (const op of noteOps) {
-    if (op.op === 'delete') deleteNote(op.id);
-    else runNoteUpsert(op);
+    if (op.op === 'delete') deleteNote(op.id, context);
+    else runNoteUpsert(op, context);
   }
 
   return {

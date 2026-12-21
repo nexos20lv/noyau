@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api, describeError, isAuthError } from '../lib/api.js';
+import { useI18n } from '../lib/i18n.jsx';
 import { FormError, Modal } from './ui.jsx';
 
 function slugPreview(value) {
@@ -25,6 +26,7 @@ function validHttpUrl(value) {
 }
 
 export default function ProjectFormModal({ project = null, onClose, onSaved, onAuthLost }) {
+  const { t } = useI18n();
   const isEdit = Boolean(project);
   const [form, setForm] = useState({
     name: project?.name ?? '',
@@ -45,24 +47,24 @@ export default function ProjectFormModal({ project = null, onClose, onSaved, onA
     setError('');
     const name = form.name.trim();
     const slug = form.slug.trim().toLowerCase();
-    if (!name) return setError('Le nom du projet est requis.');
-    if (name.length > 80) return setError('Le nom ne peut pas dépasser 80 caractères.');
-    if (isEdit && !slug) return setError('Le slug est requis.');
+    if (!name) return setError(t('projectForm.errNameRequired'));
+    if (name.length > 80) return setError(t('projectForm.errNameMax'));
+    if (isEdit && !slug) return setError(t('projectForm.errSlugRequired'));
     if (slug && (!/^(?=.*[a-z])[a-z0-9]+(?:-[a-z0-9]+)*$/.test(slug) || slug.length < 2 || slug.length > 48)) {
-      return setError('Slug invalide : lettres minuscules, chiffres et tirets, avec au moins une lettre (2 à 48 caractères).');
+      return setError(t('projectForm.errSlugInvalid'));
     }
     const stack = [...new Set(form.stack.split(',').map((item) => item.trim().replace(/\s+/g, ' ')).filter(Boolean))];
-    if (stack.length > 12) return setError('12 technologies maximum.');
-    if (stack.some((item) => item.length > 24)) return setError('Chaque technologie est limitée à 24 caractères.');
+    if (stack.length > 12) return setError(t('projectForm.errStackMax'));
+    if (stack.some((item) => item.length > 24)) return setError(t('projectForm.errTechMax'));
     const repoUrl = form.repoUrl.trim();
     const localUrl = form.localUrl.trim();
-    if (repoUrl && !validHttpUrl(repoUrl)) return setError('L’URL du dépôt doit commencer par http:// ou https://.');
-    if (localUrl && !validHttpUrl(localUrl)) return setError('L’URL locale doit commencer par http:// ou https://.');
+    if (repoUrl && !validHttpUrl(repoUrl)) return setError(t('projectForm.errRepoUrl'));
+    if (localUrl && !validHttpUrl(localUrl)) return setError(t('projectForm.errLocalUrl'));
     let port = null;
     if (form.port.trim()) {
-      if (!/^\d+$/.test(form.port.trim())) return setError('Le port doit être un entier entre 1 et 65535.');
+      if (!/^\d+$/.test(form.port.trim())) return setError(t('projectForm.errPort'));
       port = Number(form.port.trim());
-      if (port < 1 || port > 65535) return setError('Le port doit être un entier entre 1 et 65535.');
+      if (port < 1 || port > 65535) return setError(t('projectForm.errPort'));
     }
 
     const payload = {
@@ -80,7 +82,7 @@ export default function ProjectFormModal({ project = null, onClose, onSaved, onA
       const saved = isEdit
         ? await api(`/api/app/projects/${project.id}`, { method: 'PATCH', body: payload })
         : await api('/api/app/projects', { method: 'POST', body: payload });
-      await onSaved(saved, isEdit ? 'Projet mis à jour.' : 'Projet créé.');
+      await onSaved(saved, isEdit ? t('projectForm.savedUpdate') : t('projectForm.savedCreate'));
       onClose();
     } catch (submitError) {
       if (isAuthError(submitError)) {
@@ -95,15 +97,15 @@ export default function ProjectFormModal({ project = null, onClose, onSaved, onA
 
   return (
     <Modal
-      kicker={isEdit ? `PROJET / P—${String(project.id).padStart(2, '0')}` : 'PROJET / NOUVEAU'}
-      title={isEdit ? 'Modifier le projet' : 'Nouveau projet'}
+      kicker={isEdit ? t('projectForm.kicker', { id: String(project.id).padStart(2, '0') }) : t('projectForm.kickerNew')}
+      title={isEdit ? t('projectForm.titleEdit') : t('projectForm.titleNew')}
       size="lg"
       onClose={onClose}
       footer={(
         <>
-          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>Annuler</button>
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={busy}>{t('common.cancel')}</button>
           <button type="submit" form="project-form" className="btn btn-primary" disabled={busy}>
-            {busy ? 'Enregistrement…' : isEdit ? 'Enregistrer les modifications' : 'Créer le projet'}
+            {busy ? t('common.saving') : isEdit ? t('projectForm.saveEdit') : t('projectForm.create')}
           </button>
         </>
       )}
@@ -113,19 +115,19 @@ export default function ProjectFormModal({ project = null, onClose, onSaved, onA
 
         <div className="form-grid form-grid-2">
           <label className="field">
-            <span className="field-label">Nom du projet <em>*</em></span>
+            <span className="field-label">{t('projectForm.nameLabel')} <em>*</em></span>
             <input
               type="text"
               value={form.name}
               onChange={update('name')}
               maxLength={80}
-              placeholder="Ex. Orbite"
+              placeholder={t('projectForm.namePlaceholder')}
               autoFocus
               required
             />
           </label>
           <label className="field">
-            <span className="field-label">Slug {isEdit ? <em>*</em> : <small>optionnel</small>}</span>
+            <span className="field-label">{t('projectForm.slugLabel')} {isEdit ? <em>*</em> : <small>{t('common.optional')}</small>}</span>
             <div className="input-prefix">
               <span aria-hidden="true">/</span>
               <input
@@ -133,30 +135,30 @@ export default function ProjectFormModal({ project = null, onClose, onSaved, onA
                 value={form.slug}
                 onChange={update('slug')}
                 maxLength={48}
-                placeholder={isEdit ? 'mon-projet' : slugPreview(form.name)}
+                placeholder={isEdit ? t('projectForm.slugPlaceholderEdit') : slugPreview(form.name)}
                 spellCheck="false"
                 autoCapitalize="none"
               />
             </div>
             <span className="field-hint">
-              {isEdit ? 'Lettres minuscules, chiffres et tirets.' : `Vide = généré depuis le nom (/${slugPreview(form.name)}).`}
+              {isEdit ? t('projectForm.slugHintEdit') : t('projectForm.slugHintNew', { slug: slugPreview(form.name) })}
             </span>
           </label>
         </div>
 
         <label className="field">
-          <span className="field-label">Description <small>optionnel</small></span>
+          <span className="field-label">{t('projectForm.descriptionLabel')} <small>{t('common.optional')}</small></span>
           <textarea
             value={form.description}
             onChange={update('description')}
             rows={3}
             maxLength={1000}
-            placeholder="But du projet, périmètre, contraintes en une ou deux phrases."
+            placeholder={t('projectForm.descriptionPlaceholder')}
           />
         </label>
 
         <label className="field">
-          <span className="field-label">Stack <small>séparée par des virgules</small></span>
+          <span className="field-label">{t('projectForm.stackLabel')} <small>{t('projectForm.stackHint')}</small></span>
           <input
             type="text"
             value={form.stack}
@@ -167,7 +169,7 @@ export default function ProjectFormModal({ project = null, onClose, onSaved, onA
 
         <div className="form-grid form-grid-2">
           <label className="field">
-            <span className="field-label">Dépôt Git <small>optionnel</small></span>
+            <span className="field-label">{t('projectForm.repoLabel')} <small>{t('common.optional')}</small></span>
             <input
               type="url"
               value={form.repoUrl}
@@ -177,7 +179,7 @@ export default function ProjectFormModal({ project = null, onClose, onSaved, onA
             />
           </label>
           <label className="field">
-            <span className="field-label">URL locale <small>optionnelle</small></span>
+            <span className="field-label">{t('projectForm.localUrlLabel')} <small>{t('common.optionalF')}</small></span>
             <input
               type="url"
               value={form.localUrl}
@@ -190,7 +192,7 @@ export default function ProjectFormModal({ project = null, onClose, onSaved, onA
 
         <div className="form-grid form-grid-port">
           <label className="field">
-            <span className="field-label">Port <small>optionnel</small></span>
+            <span className="field-label">{t('projectForm.portLabel')} <small>{t('common.optional')}</small></span>
             <input
               type="text"
               inputMode="numeric"
@@ -201,7 +203,7 @@ export default function ProjectFormModal({ project = null, onClose, onSaved, onA
             />
           </label>
           <p className="form-note">
-            Ces repères apparaissent dans l’en-tête du projet et servent de contexte rapide aux agents via l’API.
+            {t('projectForm.note')}
           </p>
         </div>
       </form>

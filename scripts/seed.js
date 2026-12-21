@@ -8,7 +8,7 @@ const reset = process.argv.includes('--reset');
 function seed() {
   if (reset) {
     db.exec('DELETE FROM audit_logs; DELETE FROM api_keys; DELETE FROM projects;');
-    db.exec("DELETE FROM sqlite_sequence WHERE name IN ('projects', 'tasks', 'notes', 'audit_logs', 'api_keys');");
+    db.exec("DELETE FROM sqlite_sequence WHERE name IN ('projects', 'tasks', 'notes', 'audit_logs', 'api_keys', 'activity_log');");
   } else if (listProjects({ status: 'all' }).length > 0) {
     console.log('Données existantes détectées. Seed ignoré. Utilisez « npm run seed -- --reset » pour repartir de la démo.');
     return false;

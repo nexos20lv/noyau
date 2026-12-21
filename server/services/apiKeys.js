@@ -1,6 +1,7 @@
 import { randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import { db } from '../db.js';
 import { notFound } from '../errors.js';
+import { t } from '../i18n.js';
 
 const SCRYPT_N = 16384;
 const SCRYPT_R = 8;
@@ -103,7 +104,7 @@ export function listApiKeys() {
 
 export function revokeApiKey(id) {
   const row = db.prepare('SELECT * FROM api_keys WHERE id = ?').get(id);
-  if (!row) throw notFound('Clé API introuvable.');
+  if (!row) throw notFound(t('errors.apiKeyNotFound'));
   if (!row.revoked_at) {
     const revokedAt = new Date().toISOString();
     db.prepare('UPDATE api_keys SET revoked_at = ? WHERE id = ?').run(revokedAt, id);

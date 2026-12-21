@@ -1,30 +1,33 @@
+import { LOCALES, getClientLanguage, translate } from './i18n.js';
+
 const pad = (value) => String(value).padStart(2, '0');
+const formatterCache = {};
 
-const dateFormatter = new Intl.DateTimeFormat('fr-FR', {
-  day: '2-digit',
-  month: 'short',
-  year: 'numeric',
-});
-const dateTimeFormatter = new Intl.DateTimeFormat('fr-FR', {
-  day: '2-digit',
-  month: 'short',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-});
-
-export function formatDate(iso) {
-  if (!iso) return '—';
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return '—';
-  return dateFormatter.format(date);
+function localeFor(lang) {
+  return LOCALES[lang] || LOCALES.fr;
 }
 
-export function formatDateTime(iso) {
+function formatter(lang, kind, options) {
+  const locale = localeFor(lang);
+  const key = `${locale}:${kind}`;
+  if (!formatterCache[key]) formatterCache[key] = new Intl.DateTimeFormat(locale, options);
+  return formatterCache[key];
+}
+
+export function formatDate(iso, lang = getClientLanguage()) {
   if (!iso) return '—';
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
-  return dateTimeFormatter.format(date).replace(',', ' ·');
+  return formatter(lang, 'date', { day: '2-digit', month: 'short', year: 'numeric' }).format(date);
+}
+
+export function formatDateTime(iso, lang = getClientLanguage()) {
+  if (!iso) return '—';
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return '—';
+  const day = formatter(lang, 'date', { day: '2-digit', month: 'short', year: 'numeric' }).format(date);
+  const time = formatter(lang, 'time', { hour: '2-digit', minute: '2-digit', hour12: false }).format(date);
+  return `${day} · ${time}`;
 }
 
 export function formatStamp(iso) {
@@ -34,27 +37,55 @@ export function formatStamp(iso) {
   return `${pad(date.getDate())}.${pad(date.getMonth() + 1)}.${String(date.getFullYear()).slice(-2)} ${pad(date.getHours())}:${pad(date.getMinutes())}:${pad(date.getSeconds())}`;
 }
 
-export function relativeTime(iso) {
-  if (!iso) return 'jamais';
+export function relativeTime(iso, lang = getClientLanguage()) {
+  if (!iso) return translate(lang, 'format.never');
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return '—';
   const seconds = Math.max(0, Math.floor((Date.now() - date.getTime()) / 1000));
-  if (seconds < 60) return 'à l’instant';
+  if (seconds < 60) return translate(lang, 'format.justNow');
   const minutes = Math.floor(seconds / 60);
-  if (minutes < 60) return `il y a ${minutes} min`;
+  if (minutes < 60) return translate(lang, 'format.minutesAgo', { count: minutes });
   const hours = Math.floor(minutes / 60);
-  if (hours < 24) return `il y a ${hours} h`;
+  if (hours < 24) return translate(lang, 'format.hoursAgo', { count: hours });
   const days = Math.floor(hours / 24);
-  if (days < 7) return `il y a ${days} j`;
-  return formatDate(iso);
+  if (days < 7) return translate(lang, 'format.daysAgo', { count: days });
+  return formatDate(iso, lang);
 }
 
 export function pad2(value) {
   return pad(Number(value) || 0);
 }
 
-export function plural(count, singular, pluralForm = `${singular}s`) {
-  return `${count} ${count > 1 ? pluralForm : singular}`;
+export function localDateOnly(date = new Date()) {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+}
+
+export function formatLongDate(date = new Date(), lang = getClientLanguage()) {
+  return new Intl.DateTimeFormat(localeFor(lang), { weekday: 'long', day: 'numeric', month: 'long' }).format(date);
+}
+
+export function formatDueDate(dueDate, lang = getClientLanguage()) {
+  if (!dueDate) return '—';
+  const date = new Date(`${dueDate}T00:00:00`);
+  if (Number.isNaN(date.getTime())) return dueDate;
+  const sameYear = date.getFullYear() === new Date().getFullYear();
+  const formatted = new Intl.DateTimeFormat(localeFor(lang), sameYear
+    ? { day: '2-digit', month: 'short' }
+    : { day: '2-digit', month: 'short', year: 'numeric' }).format(date);
+  return formatted.replace('.', '');
+}
+
+/** Visual state of a due date: overdue, today, upcoming, done or none. */
+export function dueState(dueDate, done = false) {
+  if (!dueDate) return 'none';
+  if (done) return 'done';
+  const today = localDateOnly();
+  if (dueDate < today) return 'overdue';
+  if (dueDate === today) return 'today';
+  return 'upcoming';
 }
 
 export function stripProtocol(url) {
@@ -82,39 +113,79 @@ export function progressPercent(counts) {
   return Math.round((counts.done / counts.total) * 100);
 }
 
-export const TASK_COLUMNS = [
-  { status: 'TODO', index: '01', label: 'À faire', short: 'À FAIRE', empty: 'Rien en attente.', emptyHint: 'Ajoutez une tâche pour ouvrir le chantier.' },
-  { status: 'IN_PROGRESS', index: '02', label: 'En cours', short: 'EN COURS', empty: 'Aucun chantier actif.', emptyHint: 'Déplacez une tâche ici pour la démarrer.' },
-  { status: 'DONE', index: '03', label: 'Fait', short: 'FAIT', empty: 'Rien de terminé.', emptyHint: 'Les tâches livrées s’empilent ici.' },
-];
+export function getTaskColumns(t) {
+  return [
+    {
+      status: 'TODO',
+      index: '01',
+      label: t('columns.todo.label'),
+      short: t('columns.todo.label').toUpperCase(),
+      empty: t('columns.todo.empty'),
+      emptyHint: t('columns.todo.emptyHint'),
+    },
+    {
+      status: 'IN_PROGRESS',
+      index: '02',
+      label: t('columns.inProgress.label'),
+      short: t('columns.inProgress.label').toUpperCase(),
+      empty: t('columns.inProgress.empty'),
+      emptyHint: t('columns.inProgress.emptyHint'),
+    },
+    {
+      status: 'DONE',
+      index: '03',
+      label: t('columns.done.label'),
+      short: t('columns.done.label').toUpperCase(),
+      empty: t('columns.done.empty'),
+      emptyHint: t('columns.done.emptyHint'),
+    },
+  ];
+}
 
-export const STATUS_LABELS = {
-  TODO: 'À faire',
-  IN_PROGRESS: 'En cours',
-  DONE: 'Fait',
-};
+export function getStatusLabels(t) {
+  return {
+    TODO: t('status.todo'),
+    IN_PROGRESS: t('status.inProgress'),
+    DONE: t('status.done'),
+  };
+}
 
-export const PRIORITY_META = {
-  HIGH: { label: 'Haute', short: 'P1', order: 0 },
-  MEDIUM: { label: 'Moyenne', short: 'P2', order: 1 },
-  LOW: { label: 'Basse', short: 'P3', order: 2 },
-};
+export function getPriorityMeta(t) {
+  return {
+    HIGH: { label: t('priority.high'), short: 'P1', order: 0 },
+    MEDIUM: { label: t('priority.medium'), short: 'P2', order: 1 },
+    LOW: { label: t('priority.low'), short: 'P3', order: 2 },
+  };
+}
 
-export const NOTE_KIND_META = {
-  NOTE: { label: 'Note', plural: 'Notes', code: 'N', hint: 'Markdown pris en charge : listes, gras, code inline.' },
-  CONTEXT: { label: 'Contexte', plural: 'Contexte', code: 'C', hint: 'Décisions, périmètre, contraintes. Markdown pris en charge.' },
-  LINK: { label: 'Lien', plural: 'Liens', code: 'L', hint: 'URL http(s) et description courte.' },
-  COMMAND: { label: 'Commande', plural: 'Commandes', code: '$', hint: 'Une commande par ligne. Les commentaires commencent par #.' },
-  PORT: { label: 'Port', plural: 'Ports', code: 'P', hint: 'Port, hôte, protocole ou URL de connexion.' },
-};
+export function getNoteKindMeta(t) {
+  return {
+    NOTE: { label: t('noteKinds.note.label'), plural: t('noteKinds.note.plural'), code: 'N', hint: t('noteKinds.note.hint') },
+    CONTEXT: { label: t('noteKinds.context.label'), plural: t('noteKinds.context.plural'), code: 'C', hint: t('noteKinds.context.hint') },
+    LINK: { label: t('noteKinds.link.label'), plural: t('noteKinds.link.plural'), code: 'L', hint: t('noteKinds.link.hint') },
+    COMMAND: { label: t('noteKinds.command.label'), plural: t('noteKinds.command.plural'), code: '$', hint: t('noteKinds.command.hint') },
+    PORT: { label: t('noteKinds.port.label'), plural: t('noteKinds.port.plural'), code: 'P', hint: t('noteKinds.port.hint') },
+  };
+}
 
 export const NOTE_KIND_ORDER = ['CONTEXT', 'COMMAND', 'LINK', 'PORT', 'NOTE'];
 
-export const SCOPE_META = {
-  'projects:read': { group: 'Projets', action: 'Lire', description: 'Lister et lire les projets' },
-  'projects:write': { group: 'Projets', action: 'Écrire', description: 'Créer, modifier, archiver' },
-  'tasks:read': { group: 'Tâches', action: 'Lire', description: 'Lister les tâches' },
-  'tasks:write': { group: 'Tâches', action: 'Écrire', description: 'Créer, déplacer, modifier, supprimer' },
-  'notes:read': { group: 'Notes', action: 'Lire', description: 'Lister les infos et notes' },
-  'notes:write': { group: 'Notes', action: 'Écrire', description: 'Ajouter, modifier, supprimer' },
-};
+export const ALL_SCOPES = [
+  'projects:read',
+  'projects:write',
+  'tasks:read',
+  'tasks:write',
+  'notes:read',
+  'notes:write',
+];
+
+export function getScopeMeta(t) {
+  return {
+    'projects:read': { group: t('scopes.projects.group'), action: t('scopes.projects.readAction'), description: t('scopes.projects.readDescription') },
+    'projects:write': { group: t('scopes.projects.group'), action: t('scopes.projects.writeAction'), description: t('scopes.projects.writeDescription') },
+    'tasks:read': { group: t('scopes.tasks.group'), action: t('scopes.tasks.readAction'), description: t('scopes.tasks.readDescription') },
+    'tasks:write': { group: t('scopes.tasks.group'), action: t('scopes.tasks.writeAction'), description: t('scopes.tasks.writeDescription') },
+    'notes:read': { group: t('scopes.notes.group'), action: t('scopes.notes.readAction'), description: t('scopes.notes.readDescription') },
+    'notes:write': { group: t('scopes.notes.group'), action: t('scopes.notes.writeAction'), description: t('scopes.notes.writeDescription') },
+  };
+}

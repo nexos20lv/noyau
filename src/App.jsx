@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { ApiError, api, describeError, isAuthError, setCsrfToken } from './lib/api.js';
+import { useI18n } from './lib/i18n.jsx';
 import { ToastProvider, useToast } from './components/Toast.jsx';
 import { Brand } from './components/Brand.jsx';
+import LanguageSwitch from './components/LanguageSwitch.jsx';
 import LoginScreen from './components/LoginScreen.jsx';
 import Shell from './components/Shell.jsx';
 import Overview from './pages/Overview.jsx';
@@ -10,24 +12,33 @@ import Workspace from './pages/Workspace.jsx';
 import ApiAccess from './pages/ApiAccess.jsx';
 
 function BootScreen({ error, onRetry }) {
+  const { t } = useI18n();
+
+  useEffect(() => {
+    document.title = t('meta.bootTitle');
+  }, [t]);
+
   return (
     <div className="boot-screen">
       <header className="boot-head">
         <Brand />
-        <span className="mono-label">ÉD. 2026 / N° 01</span>
+        <div className="boot-head-right">
+          <LanguageSwitch />
+          <span className="mono-label">{t('boot.edition')}</span>
+        </div>
       </header>
       <div className="boot-main">
-        <span className="eyebrow">{error ? 'ERREUR DE DÉMARRAGE' : 'CONSOLE DE DÉVELOPPEMENT PERSONNELLE'}</span>
+        <span className="eyebrow">{error ? t('boot.errorEyebrow') : t('boot.eyebrow')}</span>
         <h1>NOYAU<span aria-hidden="true">.</span></h1>
         {error ? (
           <>
             <p className="boot-error">{error}</p>
-            <button type="button" className="btn btn-primary" onClick={onRetry}>Recharger la console</button>
+            <button type="button" className="btn btn-primary" onClick={onRetry}>{t('boot.reload')}</button>
           </>
         ) : (
           <div className="boot-loading" role="status">
             <span className="boot-bar" aria-hidden="true" />
-            <span>Initialisation de la console…</span>
+            <span>{t('boot.loading')}</span>
           </div>
         )}
       </div>
@@ -46,6 +57,7 @@ function Root() {
   const [user, setUser] = useState(null);
   const [bootstrap, setBootstrap] = useState(null);
   const [fatalError, setFatalError] = useState('');
+  const [liveRevision, setLiveRevision] = useState(0);
   const [notice, setNotice] = useState(() => new URLSearchParams(window.location.search).get('auth'));
   const { push } = useToast();
 
@@ -137,6 +149,38 @@ function Root() {
     return data;
   }, []);
 
+  // Live updates: when an agent or another tab changes data, refresh silently.
+  useEffect(() => {
+    if (phase !== 'ready' || typeof EventSource === 'undefined') return undefined;
+    let source;
+    try {
+      source = new EventSource('/api/app/events');
+    } catch {
+      return undefined;
+    }
+    let timer = null;
+    let closed = false;
+    const handleChange = () => {
+      window.clearTimeout(timer);
+      timer = window.setTimeout(async () => {
+        if (closed) return;
+        setLiveRevision((value) => value + 1);
+        try {
+          const data = await api('/api/app/bootstrap');
+          if (!closed) setBootstrap(data);
+        } catch (error) {
+          if (!closed && isAuthError(error)) onAuthLost(error);
+        }
+      }, 180);
+    };
+    source.addEventListener('change', handleChange);
+    return () => {
+      closed = true;
+      window.clearTimeout(timer);
+      source.close();
+    };
+  }, [phase, onAuthLost]);
+
   const handleLogout = useCallback(async () => {
     try {
       await api('/api/auth/logout', { method: 'POST' });
@@ -173,6 +217,8 @@ function Root() {
           path="/projects/:projectId"
           element={(
             <Workspace
+              user={user}
+              liveRevision={liveRevision}
               refreshBootstrap={refreshBootstrap}
               onAuthLost={onAuthLost}
             />

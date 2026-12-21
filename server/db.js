@@ -50,6 +50,7 @@ CREATE TABLE IF NOT EXISTS tasks (
   priority TEXT NOT NULL DEFAULT 'MEDIUM' CHECK (priority IN ('LOW', 'MEDIUM', 'HIGH')),
   status TEXT NOT NULL DEFAULT 'TODO' CHECK (status IN ('TODO', 'IN_PROGRESS', 'DONE')),
   position INTEGER NOT NULL DEFAULT 0 CHECK (position >= 0),
+  due_date TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   completed_at TEXT
@@ -95,11 +96,39 @@ CREATE TABLE IF NOT EXISTS audit_logs (
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC, id DESC);
+
+CREATE TABLE IF NOT EXISTS activity_log (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at TEXT NOT NULL,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  actor_type TEXT NOT NULL CHECK (actor_type IN ('user', 'agent', 'system')),
+  actor_name TEXT NOT NULL,
+  actor_email TEXT,
+  actor_key_id INTEGER,
+  actor_key_prefix TEXT,
+  entity_type TEXT NOT NULL CHECK (entity_type IN ('project', 'task', 'note')),
+  entity_id INTEGER,
+  entity_label TEXT NOT NULL DEFAULT '',
+  action TEXT NOT NULL CHECK (action IN ('created', 'updated', 'moved', 'deleted')),
+  summary TEXT NOT NULL,
+  data TEXT NOT NULL DEFAULT '{}',
+  undoable INTEGER NOT NULL DEFAULT 1 CHECK (undoable IN (0, 1)),
+  undone_at TEXT
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_activity_project ON activity_log(project_id, id DESC);
 `;
 
 db.exec(SCHEMA);
+
+// Migration v2 : échéances des tâches, historique d'activité.
+const taskColumns = db.prepare('PRAGMA table_info(tasks)').all().map((column) => column.name);
+if (!taskColumns.includes('due_date')) {
+  db.exec('ALTER TABLE tasks ADD COLUMN due_date TEXT');
+}
+db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(due_date, status)');
 const schemaVersion = db.pragma('user_version', { simple: true });
-if (schemaVersion < 1) db.pragma('user_version = 1');
+if (schemaVersion < 2) db.pragma('user_version = 2');
 
 export function closeDatabase() {
   if (!db.open) return;

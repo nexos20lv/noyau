@@ -3,6 +3,8 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import { Check, Copy, X } from 'lucide-react';
 import { useToast } from './Toast.jsx';
+import { useI18n } from '../lib/i18n.jsx';
+import { getPriorityMeta } from '../lib/format.js';
 
 let linkHookInstalled = false;
 function installSanitizerHook() {
@@ -44,8 +46,8 @@ async function writeClipboard(text) {
 
 export function CopyButton({
   text,
-  label = 'Copier',
-  toastMessage = 'Copié dans le presse-papiers.',
+  label = null,
+  toastMessage = null,
   className = '',
   primary = false,
   disabled = false,
@@ -53,6 +55,9 @@ export function CopyButton({
   const [copied, setCopied] = useState(false);
   const timer = useRef(null);
   const { push } = useToast();
+  const { t } = useI18n();
+  const displayLabel = label ?? t('common.copy');
+  const displayToast = toastMessage ?? t('common.copyToast');
 
   useEffect(() => () => window.clearTimeout(timer.current), []);
 
@@ -61,11 +66,11 @@ export function CopyButton({
     try {
       await writeClipboard(text ?? '');
       setCopied(true);
-      push(toastMessage);
+      push(displayToast);
       window.clearTimeout(timer.current);
       timer.current = window.setTimeout(() => setCopied(false), 1600);
     } catch {
-      push('Copie impossible dans ce navigateur.', 'error');
+      push(t('common.copyFailed'), 'error');
     }
   };
 
@@ -82,18 +87,19 @@ export function CopyButton({
       className={classes}
       onClick={handleCopy}
       disabled={disabled}
-      title={label}
+      title={displayLabel}
     >
       {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-      <span>{copied ? 'Copié' : label}</span>
+      <span>{copied ? t('common.copied') : displayLabel}</span>
     </button>
   );
 }
 
 export function ProgressBar({ value, label }) {
+  const { t } = useI18n();
   const width = Math.max(0, Math.min(100, Number(value) || 0));
   return (
-    <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={width} aria-label={label || 'Avancement'}>
+    <div className="progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={width} aria-label={label || t('common.progress')}>
       <span style={{ width: `${width}%` }} />
     </div>
   );
@@ -110,13 +116,15 @@ export function StatusTag({ status, children }) {
 }
 
 export function PriorityBadge({ priority }) {
-  const labels = { HIGH: 'P1 · Haute', MEDIUM: 'P2 · Moyenne', LOW: 'P3 · Basse' };
-  return <span className={`priority-badge priority-${String(priority).toLowerCase()}`}>{labels[priority] || priority}</span>;
+  const { t } = useI18n();
+  const meta = getPriorityMeta(t)[priority];
+  return <span className={`priority-badge priority-${String(priority).toLowerCase()}`}>{meta ? `${meta.short} · ${meta.label}` : priority}</span>;
 }
 
 const FOCUSABLE = 'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function Modal({ kicker, title, onClose, children, footer, size = 'md' }) {
+  const { t } = useI18n();
   const dialogRef = useRef(null);
   const closeRef = useRef(onClose);
 
@@ -179,7 +187,7 @@ export function Modal({ kicker, title, onClose, children, footer, size = 'md' })
             {kicker && <span className="modal-kicker">{kicker}</span>}
             <h2>{title}</h2>
           </div>
-          <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label="Fermer">
+          <button type="button" className="icon-btn modal-close" onClick={onClose} aria-label={t('common.close')}>
             <X size={16} aria-hidden="true" />
           </button>
         </header>
