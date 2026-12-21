@@ -16,6 +16,7 @@
   <img src="https://img.shields.io/badge/Node.js-%E2%89%A5%2022.12-339933?logo=node.js&amp;logoColor=white" alt="Node.js ≥ 22.12" />
   <img src="https://img.shields.io/badge/API-REST%20v1-8957e5" alt="API REST v1" />
   <a href="https://github.com/nexos20lv/noyau/pkgs/container/noyau"><img src="https://img.shields.io/badge/Docker-ghcr.io%2Fnexos20lv%2Fnoyau-2496ED?logo=docker&amp;logoColor=white" alt="Image Docker ghcr.io/nexos20lv/noyau" /></a>
+  <a href="https://hub.docker.com/r/nexos20/noyau"><img src="https://img.shields.io/badge/Docker%20Hub-nexos20%2Fnoyau-2496ED?logo=docker&amp;logoColor=white" alt="Image Docker Hub nexos20/noyau" /></a>
 </p>
 
 <p align="center">
@@ -124,7 +125,7 @@ Pas d'ORM, pas de bundler serveur, pas de TypeScript côté serveur : le code re
 ├── docs/screenshots/         # Captures utilisées par ce README
 ├── .github/workflows/
 │   ├── ci.yml                # CI : build + tests sur Node.js 22
-│   └── docker.yml            # Image Docker : build, smoke test, publication GHCR (et Docker Hub optionnel)
+│   └── docker.yml            # Image Docker : build, smoke test, publication GHCR et Docker Hub
 ├── Dockerfile                # Image de production multi-étapes (non root, healthcheck, volume /data)
 ├── compose.yaml              # Docker Compose : image + volume noyau-data + configuration via .env
 ├── .dockerignore
@@ -586,8 +587,10 @@ La CI GitHub Actions (`.github/workflows/ci.yml`) rejoue `npm ci`, `npm run buil
 
 L'application est publiée sous forme d'image Docker prête à l'emploi :
 
-- **GitHub Container Registry** : `ghcr.io/nexos20lv/noyau:latest` (multi-architecture `linux/amd64` et `linux/arm64`) ;
-- **Docker Hub** : le workflow `.github/workflows/docker.yml` est prêt à publier `docker.io/nexos20/noyau` dès que le secret `DOCKERHUB_TOKEN` est ajouté au dépôt (voir 10.4).
+- **GitHub Container Registry** : `ghcr.io/nexos20lv/noyau:latest` ;
+- **Docker Hub** : `docker.io/nexos20/noyau:latest` (aussi `nexos20/noyau:latest`).
+
+Les deux registres reçoivent la même image multi-architecture `linux/amd64` et `linux/arm64`, avec les mêmes tags (`latest`, `main`, `sha-…`, et tags de release comme `1.1`, `1.1.0`).
 
 L'image est construite en deux étapes : Vite compile l'interface, puis les dépendances de développement sont retirées. Le conteneur final :
 
@@ -630,7 +633,7 @@ Dans le conteneur, `compose.yaml` force `HOST=0.0.0.0`, `PORT=3000` et `DATA_DIR
 | --- | --- | --- |
 | `NOYAU_BIND` | `127.0.0.1` | Interface de la machine hôte où le port est publié. Gardez `127.0.0.1` derrière un reverse proxy ; utilisez `0.0.0.0` pour un accès direct. |
 | `NOYAU_PORT` | `3000` | Port publié sur la machine hôte. |
-| `NOYAU_IMAGE` | `ghcr.io/nexos20lv/noyau:latest` | Image utilisée par Compose (`nexos20/noyau:latest` une fois l'image publiée sur Docker Hub). |
+| `NOYAU_IMAGE` | `ghcr.io/nexos20lv/noyau:latest` | Image utilisée par Compose (`nexos20/noyau:latest` pour utiliser l'image Docker Hub). |
 
 Vérifications :
 
@@ -703,13 +706,21 @@ Le fichier `noyau-data-*.tar.gz` contient toute la base et des données sensible
 
 > `docker compose down -v` supprime le volume et donc toutes les données. N'utilisez cette commande que pour repartir d'une base vide.
 
-### 10.4 Publier l'image sur Docker Hub
+### 10.4 Image sur Docker Hub
 
-Le workflow **Docker** (`.github/workflows/docker.yml`) construit et teste l'image à chaque push et pull request, puis publie `ghcr.io/nexos20lv/noyau` sur `main` et sur les tags `v*` (tags `latest`, `main`, `sha-…`, et tags de release comme `1.1`, `1.1.0`). Pour publier aussi sur Docker Hub (`docker.io/nexos20/noyau`) :
+L'image est aussi publiée sur Docker Hub : `docker.io/nexos20/noyau` (soit `nexos20/noyau`), avec les mêmes tags et les mêmes architectures que GHCR :
 
-1. Sur Docker Hub (compte `nexos20`), créez un **access token** avec les droits lecture/écriture (*Account settings → Personal access tokens*).
-2. Dans le dépôt GitHub : **Settings → Secrets and variables → Actions → New repository secret**, créez le secret `DOCKERHUB_TOKEN` avec la valeur du token.
-3. Relancez le workflow **Docker** (*Actions → Docker → Run workflow*) ou poussez un commit sur `main`. L'image est publiée sur `docker.io/nexos20/noyau` avec les mêmes tags.
+```bash
+docker pull nexos20/noyau:latest
+```
+
+Le workflow **Docker** (`.github/workflows/docker.yml`) construit et teste l'image à chaque push et pull request, puis la publie sur GHCR et sur Docker Hub à chaque push sur `main` et sur les tags `v*`. La publication Docker Hub utilise le compte `nexos20` et le secret GitHub `DOCKERHUB_TOKEN` (token Docker Hub avec les droits lecture/écriture), déjà configuré dans ce dépôt.
+
+Pour réutiliser ce workflow sur un autre compte Docker Hub :
+
+1. Créez un **access token** Docker Hub avec les droits lecture/écriture (*Account settings → Personal access tokens*).
+2. Dans le dépôt GitHub : **Settings → Secrets and variables → Actions → New repository secret**, ajoutez le secret `DOCKERHUB_TOKEN` avec la valeur du token.
+3. Si le compte n'est pas `nexos20`, changez `DOCKERHUB_USERNAME` dans `.github/workflows/docker.yml`, puis relancez le workflow **Docker** (*Actions → Docker → Run workflow*).
 
 Sans ce secret, le job Docker Hub est simplement ignoré et seul GHCR est publié. Pour que Compose utilise l'image Docker Hub, mettez `NOYAU_IMAGE=nexos20/noyau:latest` dans `.env`.
 
