@@ -1,4 +1,5 @@
 import 'dotenv/config';
+import fs from 'node:fs';
 import path from 'node:path';
 
 function intFromEnv(value, fallback, { min = 0, max = Number.MAX_SAFE_INTEGER } = {}) {
@@ -65,7 +66,15 @@ try {
 }
 const reminderLanguage = String(process.env.REMINDER_LANGUAGE || 'fr').trim().toLowerCase().startsWith('en') ? 'en' : 'fr';
 
+let version = '0.0.0';
+try {
+  version = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version || version;
+} catch {
+  // package.json absent (image minimale) : version de repli.
+}
+
 export const config = {
+  version,
   nodeEnv,
   isProduction,
   port,
@@ -125,6 +134,11 @@ export const config = {
       token: (process.env.GITLAB_TOKEN || '').trim(),
       webhookSecret: process.env.GITLAB_WEBHOOK_SECRET || '',
     },
+  },
+  update: {
+    auto: booleanFromEnv(process.env.AUTO_UPDATE),
+    branch: (process.env.UPDATE_BRANCH || 'main').trim() || 'main',
+    checkHours: intFromEnv(process.env.UPDATE_CHECK_HOURS, 6, { min: 1, max: 168 }),
   },
   auditMaxRows: 2000,
   activityMaxRows: 5000,

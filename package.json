@@ -17,6 +17,8 @@
     "start": "node server/index.js",
     "seed": "node scripts/seed.js",
     "cli": "node bin/noyau.js",
+    "sync:cli": "node packages/noyau-cli/scripts/sync.js",
+    "pack:cli": "node packages/noyau-cli/scripts/sync.js && npm pack ./packages/noyau-cli",
     "test": "node --test tests/*.test.js"
   },
   "dependencies": {

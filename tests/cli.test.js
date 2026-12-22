@@ -482,7 +482,7 @@ test('NOYAU — CLI noyau et connecteur MCP', async (t) => {
     const names = tools.map((tool) => tool.name);
     for (const expected of [
       'noyau_whoami', 'noyau_get_snapshot', 'noyau_list_projects', 'noyau_get_project',
-      'noyau_create_project', 'noyau_update_project', 'noyau_list_tasks', 'noyau_create_task',
+      'noyau_create_project', 'noyau_update_project', 'noyau_delete_project', 'noyau_list_tasks', 'noyau_create_task',
       'noyau_update_task', 'noyau_move_task', 'noyau_delete_task', 'noyau_list_notes',
       'noyau_create_note', 'noyau_update_note', 'noyau_delete_note', 'noyau_sync', 'noyau_list_activity',
     ]) {

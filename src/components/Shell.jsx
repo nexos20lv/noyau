@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { LogOut, Menu, Search, X } from 'lucide-react';
+import { LogOut, Menu, RefreshCw, Search, X } from 'lucide-react';
 import { Brand } from './Brand.jsx';
 import LanguageSwitch from './LanguageSwitch.jsx';
 import SearchOverlay from './SearchOverlay.jsx';
+import UpdateModal from './UpdateModal.jsx';
+import { api, isAuthError } from '../lib/api.js';
 import { initialsFrom, pad2 } from '../lib/format.js';
 import { useI18n } from '../lib/i18n.jsx';
 
@@ -44,6 +46,8 @@ export default function Shell({ user, bootstrap, onLogout, onAuthLost, children 
   const navigate = useNavigate();
   const [searchOpen, setSearchOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [updateOpen, setUpdateOpen] = useState(false);
+  const [updateInfo, setUpdateInfo] = useState(null);
   const closeSearch = useCallback(() => setSearchOpen(false), []);
 
   const activeProjects = bootstrap.projects.filter((project) => project.status === 'ACTIVE');
@@ -55,6 +59,24 @@ export default function Shell({ user, bootstrap, onLogout, onAuthLost, children 
   useEffect(() => {
     setSidebarOpen(false);
   }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const loadUpdate = async () => {
+      try {
+        const data = await api('/api/app/update');
+        if (!cancelled) setUpdateInfo(data);
+      } catch (error) {
+        if (!cancelled && isAuthError(error)) onAuthLost(error);
+      }
+    };
+    loadUpdate();
+    const timer = window.setInterval(loadUpdate, 10 * 60 * 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [onAuthLost]);
 
   useEffect(() => {
     if (inProjects) return;
@@ -178,6 +200,16 @@ export default function Shell({ user, bootstrap, onLogout, onAuthLost, children 
             </button>
           </div>
           <div className="topbar-right">
+            <button
+              type="button"
+              className="icon-btn update-btn"
+              onClick={() => setUpdateOpen(true)}
+              aria-label={t('update.open')}
+              title={updateInfo?.available ? t('update.availableShort') : t('update.open')}
+            >
+              <RefreshCw size={16} aria-hidden="true" />
+              {updateInfo?.available && <span className="update-dot" aria-hidden="true" />}
+            </button>
             <LanguageSwitch />
             <span className="topbar-note"><i aria-hidden="true" /> {t('shell.sqliteWal')}</span>
             <LiveClock />
@@ -191,6 +223,15 @@ export default function Shell({ user, bootstrap, onLogout, onAuthLost, children 
         <SearchOverlay
           projects={bootstrap.projects}
           onClose={closeSearch}
+          onAuthLost={onAuthLost}
+        />
+      )}
+
+      {updateOpen && (
+        <UpdateModal
+          initialStatus={updateInfo}
+          onStatus={setUpdateInfo}
+          onClose={() => setUpdateOpen(false)}
           onAuthLost={onAuthLost}
         />
       )}

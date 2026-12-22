@@ -4,9 +4,11 @@ import { cleanupExpiredSessions } from './auth.js';
 import { createApp } from './app.js';
 import { closeEventStreams } from './services/events.js';
 import { startReminderScheduler } from './services/reminders.js';
+import { startAutoUpdater } from './services/updater.js';
 
 const app = createApp();
 const reminderScheduler = startReminderScheduler();
+const autoUpdater = startAutoUpdater();
 const server = app.listen(config.port, config.host, () => {
   console.log(`[noyau] écoute sur http://${config.host}:${config.port} (${config.nodeEnv})`);
   console.log(`[noyau] données : ${config.dataDir}`);
@@ -23,6 +25,7 @@ function shutdown(signal) {
   // Close SSE streams first so server.close() does not wait for open EventSource clients.
   closeEventStreams();
   reminderScheduler?.stop();
+  autoUpdater?.stop();
 
   const forceTimer = setTimeout(() => {
     console.error('[noyau] fermeture forcée après 10 s.');

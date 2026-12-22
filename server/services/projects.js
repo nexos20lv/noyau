@@ -289,6 +289,14 @@ export const restoreProjectSnapshot = db.transaction((snapshot) => {
   return getProjectById(snapshot.id);
 });
 
+export const deleteProject = db.transaction((id) => {
+  const existing = getProjectRow(id);
+  if (!existing) throw notFound(t('errors.projectNotFound'));
+  // Tasks, notes, shares and activity rows are removed by ON DELETE CASCADE.
+  db.prepare('DELETE FROM projects WHERE id = ?').run(id);
+  return { id: existing.id, name: existing.name, slug: existing.slug };
+});
+
 export function requireProjectRow(id) {
   const row = getProjectRow(id);
   if (!row) throw notFound(t('errors.projectNotFound'));

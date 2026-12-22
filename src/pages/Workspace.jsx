@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Archive,
   ArrowLeft,
@@ -7,6 +7,7 @@ import {
   Pencil,
   RotateCcw,
   Share2,
+  Trash2,
 } from 'lucide-react';
 import { api, describeError, isAuthError } from '../lib/api.js';
 import {
@@ -28,6 +29,7 @@ import { useToast } from '../components/Toast.jsx';
 
 export default function Workspace({ refreshBootstrap, onAuthLost, user, liveRevision }) {
   const { t, lang } = useI18n();
+  const navigate = useNavigate();
   const params = useParams();
   const rawId = Number(params.projectId);
   const validId = Number.isInteger(rawId) && rawId > 0;
@@ -38,6 +40,8 @@ export default function Workspace({ refreshBootstrap, onAuthLost, user, liveRevi
   const [editOpen, setEditOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   const [archiving, setArchiving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const [dataRevision, setDataRevision] = useState(0);
   const { push } = useToast();
 
@@ -163,6 +167,25 @@ export default function Workspace({ refreshBootstrap, onAuthLost, user, liveRevi
     }
   };
 
+  const removeProject = async () => {
+    const project = data?.project;
+    if (!project || deleting) return;
+    setDeleting(true);
+    try {
+      await api(`/api/app/projects/${project.id}`, { method: 'DELETE' });
+      await refreshBootstrap();
+      push(t('workspace.deletedToast'));
+      navigate('/');
+    } catch (deleteError) {
+      if (isAuthError(deleteError)) {
+        onAuthLost(deleteError);
+        return;
+      }
+      push(describeError(deleteError), 'error');
+      setDeleting(false);
+    }
+  };
+
   if (loading && !data) {
     return (
       <div className="page">
@@ -242,10 +265,36 @@ export default function Workspace({ refreshBootstrap, onAuthLost, user, liveRevi
               <Share2 size={14} aria-hidden="true" />
               <span>{t('share.shareButton')}</span>
             </button>
-            <button type="button" className="btn btn-ghost" onClick={toggleArchive} disabled={archiving}>
+            <button type="button" className="btn btn-ghost" onClick={toggleArchive} disabled={archiving || deleting}>
               {archived ? <RotateCcw size={14} aria-hidden="true" /> : <Archive size={14} aria-hidden="true" />}
               <span>{archiving ? t('workspace.saving') : archived ? t('workspace.restore') : t('workspace.archive')}</span>
             </button>
+            {!confirmDelete ? (
+              <button
+                type="button"
+                className="btn btn-ghost btn-danger-ghost"
+                onClick={() => setConfirmDelete(true)}
+                disabled={archiving || deleting}
+              >
+                <Trash2 size={14} aria-hidden="true" />
+                <span>{t('workspace.deleteProject')}</span>
+              </button>
+            ) : (
+              <div className="delete-confirm">
+                <span>{t('workspace.deleteConfirm')}</span>
+                <button type="button" className="btn btn-sm btn-danger" onClick={removeProject} disabled={deleting}>
+                  {deleting ? t('common.deleting') : t('common.confirm')}
+                </button>
+                <button
+                  type="button"
+                  className="btn btn-sm btn-ghost"
+                  onClick={() => setConfirmDelete(false)}
+                  disabled={deleting}
+                >
+                  {t('common.cancel')}
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
