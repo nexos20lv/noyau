@@ -209,7 +209,8 @@ Les modales et la recherche bloquent le défilement du `body`, piègent le focus
 
 ### Application (session ouverte)
 - **Sidebar** : tête 64 px (marque + sous-titre `DEV CONSOLE`), sections numérotées `01` Projets, `02` API & agents, `03` Sécurité & webhooks avec compteurs encadrés ; répertoire des projets actifs (index, nom, nombre de tâches ouvertes) ; lien vers archives ; raccourci recherche `/` ; utilisateur (avatar carré inversé avec initiales, nom, e-mail, bouton déconnexion).
-- **Topbar** : déclencheur de recherche (icône + « Rechercher » + `kbd /`), langue, mention `SQLITE · WAL` avec carré violet, horloge (date + heure tabulaire).
+- **Topbar** : déclencheur de recherche (icône + « Rechercher » + `kbd /`), bouton de mise à jour (`.update-btn`, icône `RefreshCw`, point `.update-dot` si une version est disponible), langue, mention `SQLITE · WAL` avec carré violet, horloge (date + heure tabulaire).
+- **Bandeau de mise à jour** : sous la topbar, `.update-banner` (icône, texte, bouton « Voir ») lorsqu’une version distante est disponible ; ouvre la modale de mise à jour.
 - **Pages** : chaque page commence par un `.page-kicker` numéroté (`01 / PROJETS` … `VUE D’ENSEMBLE`) puis par un hero ou un en-tête de section.
 - **Routes actuelles** : `/` (vue d’ensemble), `/projects/:id` (onglets Tableau des tâches, Infos & notes, Dépôt, Activité), `/api-access` (clés, documentation, prompt agent, audit), `/settings` (2FA, sessions, webhooks), `/share/:token`.
 
@@ -272,6 +273,7 @@ Tout bouton désactivé : opacité `0.4`, curseur `not-allowed`. Pendant une act
 
 ### Cartes et listes
 - **Projet** : carte `--panel`, min 250 px, index `P—01`, statut, H2, slug mono, description, chips techno, pied avec progression + `3/6 faites` + notes + « OUVRIR → » ; survol : bordure accent, translation `-2px`, ombre dure. Tuile « nouveau projet » en pointillés avec carré `+` 64 px qui devient violet au survol.
+- **Fiche projet** : actions `.workspace-actions` (Modifier, Partager, Archiver, Supprimer) ; « Supprimer » (`.btn-danger-ghost`) est remplacé par `.delete-confirm` (message + Confirmer en `.btn-danger` + Annuler) avant la suppression définitive.
 - **Aujourd’hui** : cartes 2 colonnes, bordure gauche 3 px (`#e5484d` en retard, `--accent` aujourd’hui), drapeau + badge priorité, titre, projet en mono ; état vide : panneau avec marque carrée « OK » sur fond accent léger.
 - **Tâche** : carte fond `--bg`, ombre `#1c1c21`, priorité + id/grip en tête, titre (barré et `--muted` si terminé), détails limités à 3 lignes, échéance colorée selon l’état, pied avec flèches de déplacement et « Modifier ». États : `.is-dragging` opacité 0.45, `.is-busy` opacité 0.6, `.is-focus` anneau + ombre accent.
 - **Colonnes du tableau** : 3 colonnes égales, min 460 px, bordure haute accent, en-tête numéroté + titre mono + compteur, corps padding 12 px, bouton d’ajout en pointillés.
@@ -301,6 +303,11 @@ Overlay plein écran, panneau centré en haut (largeur max 880 px, `min(880px, 1
 - **Succès** : toast court au passé ou présent (“Copié dans le presse-papiers.”, “Projet créé.”).
 - **Copie** : `CopyButton` avec icône `Copy` puis `Check`, état `.is-copied` bordure `--accent`, retour visuel 1,6 s + toast.
 - **Chargement** : jamais de spinner plein écran ; utiliser le texte d’attente, `···` dans un `.state-block`, ou l’icône `RefreshCw` en rotation dans le bouton Actualiser.
+
+### Mise à jour intégrée
+- **Topbar** : `.update-btn` est un `.icon-btn` avec `RefreshCw` 16 px et `aria-label` ; quand une mise à jour est disponible, `.update-dot` (8 px, rond, violet) apparaît en haut à droite et le `title` change. Le bandeau `.update-banner` (fond accent léger, bordure accent, texte 13 px, bouton ghost compact) s’affiche sous la topbar et ouvre la modale.
+- **Modale** (`UpdateModal`, `modal-lg`) : `.update-summary` présente version, `StatusTag` disponible/à jour, faits branche / commit courant / dernier commit, date de vérification et rappel de la vérification automatique ; sections `.update-commits` et `.update-logs` en mono, avec défilement interne ; messages d’avertissement (environnement désactivé, modifications locales, mode Docker) et erreurs via `.form-error`.
+- **Actions** : « Vérifier » (ghost avec `RefreshCw`) et « Mettre à jour » (primaire avec `RotateCw`), cette dernière passant par une confirmation inline `.delete-confirm` ; états `updating` / `success` en mono, rechargement automatique une fois le serveur revenu ; en mode Docker, la commande `docker compose pull && docker compose up -d` est donnée dans un bloc `.update-logs`.
 
 ### Statistiques
 Panneau `.stats-panel` :
@@ -464,9 +471,9 @@ Règles mobiles : les libellés restent lisibles (pas de texte tronqué sans `ti
 
 Ces écarts existent dans le code actuel ; ils sont tolérés pour les composants concernés mais ne doivent pas servir de modèle :
 
-- **Rayons v1.4** : `.twofa-intro-icon` (10 px), `.session-device-icon` (8 px), `.webhook-icon` (7 px), `.session-current-tag` et `.webhook-fail-count` (4 px). Les nouveaux composants restent à `0` ou réutilisent exactement ces classes si le contexte est identique.
+- **Rayons v1.4** : `.twofa-intro-icon` (10 px), `.session-device-icon` (8 px), `.webhook-icon` (7 px), `.session-current-tag` et `.webhook-fail-count` (4 px) ; mise à jour intégrée : `.update-summary`, `.update-commits`, `.update-logs` et `.update-banner` (8 px), `.update-dot` (rond 50 %). Les nouveaux composants restent à `0` ou réutilisent exactement ces classes si le contexte est identique.
 - **Rouges multiples** : `#e5484d` (bordures), `#ff9c9c` (texte de retard), `#f87171` (chiffres d’alerte et échecs). Utiliser le rôle correspondant au contexte, ne pas inventer une quatrième variante.
-- **Valeurs en dur** : `#17151f` (survol de colonne), `#1c1c21` (ombre de tâche), `#5d5d66` (placeholder), `#c9adff` (liens d’activité) et `rgba(137, 87, 229, …)` (accent translucide). Elles correspondent aux rôles décrits plus haut ; les réutiliser telles quelles plutôt que créer d’autres variantes.
+- **Valeurs en dur** : `#17151f` (survol de colonne), `#1c1c21` (ombre de tâche), `#5d5d66` (placeholder), `#c9adff` (liens d’activité) et `rgba(137, 87, 229, …)` (accent translucide). Bloc mise à jour : replis `#f05a28` (accent), `#0d0d0d` (fond), `#2a2a2a` (filet), `#45c486` (succès) et fond `.update-banner` `rgba(240, 90, 40, 0.08)`. Ces valeurs correspondent aux rôles décrits plus haut ; les réutiliser telles quelles plutôt que créer d’autres variantes.
 - **Composants historiques monolithiques** : `Settings.jsx` et `outboundWebhooks.js` mélangent plusieurs domaines ; toute nouvelle fonctionnalité doit créer des sous-composants ou services séparés plutôt que d’agrandir ces fichiers.
 
 ---
