@@ -33,6 +33,11 @@ const messages = {
     'update.logDockerCheck': 'Vérification de {repo} sur GitHub (image Docker)',
     'update.revisionUnknown': 'Révision Docker inconnue : reconstruisez l’image avec GIT_SHA.',
     'update.compareUnknown': 'Révision de l’image absente du dépôt : impossible de comparer.',
+    'update.archiveRevisionUnknown': 'Révision locale inconnue : la mise à jour synchronisera les fichiers avec GitHub.',
+    'update.logArchiveCheck': 'Vérification de {repo} sur GitHub (sans Git)',
+    'update.logArchiveDownload': 'Téléchargement de {repo}#{branch} depuis GitHub',
+    'update.logArchiveSkip': 'Fichier conservé : {name}',
+    'update.archiveEmpty': 'Archive GitHub vide ou illisible.',
 
     'labels.resource': 'Ressource',
     'labels.project': 'Projet',
@@ -224,6 +229,11 @@ const messages = {
     'update.logDockerCheck': 'Checking {repo} on GitHub (Docker image)',
     'update.revisionUnknown': 'Unknown Docker revision: rebuild the image with GIT_SHA.',
     'update.compareUnknown': 'Image revision not found in the repository: cannot compare.',
+    'update.archiveRevisionUnknown': 'Unknown local revision: the update will sync files with GitHub.',
+    'update.logArchiveCheck': 'Checking {repo} on GitHub (without Git)',
+    'update.logArchiveDownload': 'Downloading {repo}#{branch} from GitHub',
+    'update.logArchiveSkip': 'Kept file: {name}',
+    'update.archiveEmpty': 'GitHub archive is empty or unreadable.',
 
     'labels.resource': 'Resource',
     'labels.project': 'Project',

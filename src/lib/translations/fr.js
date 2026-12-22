@@ -135,7 +135,7 @@ export default {
     foot1Text: 'Liste blanche vérifiée à chaque requête.',
     foot2Label: '02 / AGENTS',
     foot2Text: 'Clés API hachées, scopées et révocables.',
-    version: 'NOYAU v1.3',
+    version: 'NOYAU v1.4',
     localeTag: 'FR / EUR',
     notice: {
       denied: 'Cette adresse Google n’est pas autorisée. Demandez à l’administrateur d’ajouter votre e-mail à ALLOWED_EMAILS.',
@@ -783,6 +783,7 @@ RÈGLES
     success: 'Mise à jour terminée. La page se recharge.',
     disabledEnv: 'Mise à jour intégrée désactivée (UPDATE_ENABLED=false).',
     dockerHint: 'Image Docker : la vérification compare l’image au dépôt GitHub. Pour mettre à jour, lancez les commandes ci-dessous sur l’hôte (ou utilisez Watchtower, voir le README).',
+    archiveHint: 'Dossier sans Git : la mise à jour télécharge la dernière version depuis GitHub et remplace les fichiers, sauf data/, .env, node_modules et dist, puis reconstruit et redémarre.',
     bannerText: { one: 'Mise à jour disponible : {count} commit à récupérer.', other: 'Mise à jour disponible : {count} commits à récupérer.' },
     bannerDocker: { one: 'Mise à jour disponible : {count} commit sur GitHub (image Docker).', other: 'Mise à jour disponible : {count} commits sur GitHub (image Docker).' },
     bannerCta: 'Voir',

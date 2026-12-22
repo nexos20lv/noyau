@@ -197,6 +197,9 @@ export default function UpdateModal({ onClose, onAuthLost, initialStatus = null,
                 <pre className="update-logs mono">docker compose pull && docker compose up -d</pre>
               </div>
             )}
+            {status.mode === 'archive' && (
+              <p className="update-auto">{t('update.archiveHint')}</p>
+            )}
 
             {status.commits?.length > 0 && (
               <div className="update-section">
@@ -230,7 +233,7 @@ export default function UpdateModal({ onClose, onAuthLost, initialStatus = null,
                     type="button"
                     className="btn btn-primary"
                     onClick={() => setConfirming(true)}
-                    disabled={busy || updating || !status.available || status.dirty}
+                    disabled={busy || updating || status.dirty || (!status.available && status.mode !== 'archive')}
                   >
                     <RotateCw size={14} aria-hidden="true" />
                     <span>{updating ? t('update.updating') : t('update.update')}</span>

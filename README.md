@@ -679,7 +679,8 @@ The four suites (`tests/api.test.js`, `tests/features.test.js`, `tests/cli.test.
 **From the interface (Git/Pterodactyl install)** : click the update icon in the top bar (or open the **NOYAU update** window). It shows the version, branch, current commit, remote commits to pull and a log. **Check** runs `git fetch`. **Update** runs automatically, in order: `git fetch`, `git merge --ff-only origin/<branch>`, `npm ci --include=dev`, `npm run build`, then restarts the process. SQLite data is untouched; the schema is upgraded at startup.
 
 - Built-in update works when the app runs from a local Git repository (default branch `main`, set with `UPDATE_BRANCH`). It refuses to start when tracked files are modified (commit or revert them first).
-- **Docker image**: the window checks GitHub repository commits (`UPDATE_REPO`, default `nexos20lv/noyau`) against the revision baked into the image (`GIT_SHA` passed at build time). It lists available commits and a reminder banner appears in the app, but the update runs on the host with `docker compose pull && docker compose up -d`, or automatically with Watchtower. Outside a Git repository (and outside the Docker image), the built-in update is unavailable.
+- **Docker image**: the window checks GitHub repository commits (`UPDATE_REPO`, default `nexos20lv/noyau`) against the revision baked into the image (`GIT_SHA` passed at build time). It lists available commits and a reminder banner appears in the app, but the update runs on the host with `docker compose pull && docker compose up -d`, or automatically with Watchtower.
+- **Folder without Git (files uploaded by FTP/zip, Pterodactyl)**: the update downloads the `main` branch archive from GitHub, replaces project files except `data/`, `.env*`, `node_modules/`, `dist/` and `.git/`, then runs `npm ci`, `npm run build` and restarts. The applied revision is stored in `DATA_DIR/update-revision`. When the local revision is unknown, **Update** forces a full sync.
 - **Automatic update**: with `AUTO_UPDATE=true`, NOYAU checks the repository every `UPDATE_CHECK_HOURS` hours (default 6) and applies the update when commits exist and the tree is clean.
 - Variables: `AUTO_UPDATE` (default `false`), `UPDATE_CHECK_HOURS` (1 to 168, default `6`), `UPDATE_BRANCH` (default `main`), `UPDATE_ENABLED=false` to disable, `UPDATE_RESTART=false` to skip the automatic restart after updating.
 - Restart launches `node server/index.js` again in the same folder (a 1.5 s delay lets the port free up). With Docker Compose, `restart: unless-stopped` also restarts the container if needed.
@@ -702,7 +703,7 @@ The application is published as a ready-to-use Docker image:
 - **GitHub Container Registry**: `ghcr.io/nexos20lv/noyau:latest`;
 - **Docker Hub**: `docker.io/nexos20/noyau:latest` (also `nexos20/noyau:latest`).
 
-Both registries receive the same multi-architecture image for `linux/amd64` and `linux/arm64`, with the same tags (`latest`, `main`, `sha-…`, and release tags such as `1.3`, `1.3.0`).
+Both registries receive the same multi-architecture image for `linux/amd64` and `linux/arm64`, with the same tags (`latest`, `main`, `sha-…`, and release tags such as `1.4`, `1.4.0`).
 
 The image is built in two stages: Vite compiles the interface, then development dependencies are removed. The final container:
 

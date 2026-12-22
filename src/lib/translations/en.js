@@ -135,7 +135,7 @@ export default {
     foot1Text: 'Allowlist checked on every request.',
     foot2Label: '02 / AGENTS',
     foot2Text: 'API keys hashed, scoped and revocable.',
-    version: 'NOYAU v1.3',
+    version: 'NOYAU v1.4',
     localeTag: 'EN / EUR',
     notice: {
       denied: 'This Google address is not allowed. Ask the administrator to add your email to ALLOWED_EMAILS.',
@@ -783,6 +783,7 @@ RULES
     success: 'Update complete. The page will reload.',
     disabledEnv: 'Built-in update is disabled (UPDATE_ENABLED=false).',
     dockerHint: 'Docker image: the check compares the image with the GitHub repository. To update, run the commands below on the host (or use Watchtower, see the README).',
+    archiveHint: 'No Git folder: the update downloads the latest version from GitHub and replaces files except data/, .env, node_modules and dist, then rebuilds and restarts.',
     bannerText: { one: 'Update available: {count} commit to pull.', other: 'Update available: {count} commits to pull.' },
     bannerDocker: { one: 'Update available: {count} commit on GitHub (Docker image).', other: 'Update available: {count} commits on GitHub (Docker image).' },
     bannerCta: 'View',
