@@ -16,6 +16,7 @@ import {
 } from '../schemas.js';
 import {
   createProject,
+  deleteProject,
   listProjects,
   resolveProjectRef,
   updateProject,
@@ -148,6 +149,11 @@ export function createServiceClient({ apiKey }) {
         const project = resolveProjectRef(ref);
         const data = parseWith(projectUpdateSchema, body ?? {});
         return updateProject(project.id, data, context);
+      }
+      if (method === 'DELETE') {
+        requireScope('projects:write');
+        const project = resolveProjectRef(ref);
+        return deleteProject(project.id);
       }
     }
 

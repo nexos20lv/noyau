@@ -142,6 +142,13 @@ function buildTools(client) {
       handler: (args) => client.patch(projectPath(args), pickDefined(args, ['name', 'slug', 'description', 'stack', 'repoUrl', 'localUrl', 'port', 'status'])),
     },
     {
+      name: 'noyau_delete_project',
+      description: 'Supprime définitivement un projet et tout son contenu (tâches, notes, partages, historique). Action irréversible.',
+      inputSchema: objectSchema({ project: projectProp }, ['project']),
+      annotations: { title: 'Supprimer un projet', readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+      handler: (args) => client.delete(projectPath(args)),
+    },
+    {
       name: 'noyau_list_tasks',
       description: 'Liste les tâches d’un projet, avec filtre de statut optionnel.',
       inputSchema: objectSchema(

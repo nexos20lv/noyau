@@ -13,6 +13,7 @@ import {
 import { apiIpLimiter as ipLimiter, apiKeyLimiter as keyLimiter } from '../rateLimits.js';
 import {
   createProject,
+  deleteProject,
   listProjects,
   resolveProjectRef,
   updateProject,
@@ -155,6 +156,11 @@ router.patch('/projects/:ref', requireScope('projects:write'), (req, res) => {
   const project = resolveProjectRef(req.params.ref);
   const data = parseWith(projectUpdateSchema, req.body ?? {});
   res.json({ data: updateProject(project.id, data, contextFrom(req)) });
+});
+
+router.delete('/projects/:ref', requireScope('projects:write'), (req, res) => {
+  const project = resolveProjectRef(req.params.ref);
+  res.json({ data: deleteProject(project.id) });
 });
 
 router.get('/projects/:ref/activity', requireAnyReadScope, (req, res) => {

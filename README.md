@@ -35,7 +35,7 @@ Personal developer dashboard: several projects, a three-column task board with d
 - **UI access** through Google OAuth, restricted to `ALLOWED_EMAILS`; **agent API** access through `Authorization: Bearer <key>`, never through a cookie.
 - **Due dates & Today view**: `YYYY-MM-DD` date per task, overdue and due-today tasks on the overview (browser local date).
 - **Per-project activity history**: who (you or an agent key) created, updated, moved or deleted an item, with one-click undo.
-- **JSON export / import**, **`noyau` CLI** and **stdio MCP server** (17 tools) with no extra dependencies.
+- **JSON export / import**, **`noyau` CLI** and **stdio MCP server** (18 tools) with no extra dependencies.
 - Art direction: tactile brutalism and Swiss grid, dark, no neon gradients, no glassmorphism, no rounded corners.
 
 > Operations documentation: this README covers local installation, Docker, security, the API reference and Pterodactyl deployment.
@@ -142,7 +142,7 @@ No ORM, no server bundler, no TypeScript on the server: the code stays readable 
 ├── cli/
 │   ├── index.js              # CLI commands (status, projects, tasks, today, activity, ...)
 │   ├── client.js             # HTTP client for /api/v1 (NOYAU_URL, NOYAU_API_KEY)
-│   └── mcp.js                # stdio MCP wrapper (JSON-RPC 2.0, 17 tools)
+│   └── mcp.js                # stdio MCP wrapper (JSON-RPC 2.0, 18 tools)
 ├── shared/
 │   └── mcp.js                # MCP tools and JSON-RPC handler shared by stdio/HTTP
 ├── src/
@@ -603,7 +603,7 @@ Response:
 
 | Method | Route | Auth | Description |
 | --- | --- | --- | --- |
-| `POST` | `/api/mcp` | `Authorization: Bearer nyu_...` | Remote MCP JSON-RPC 2.0 (stateless Streamable HTTP), same 17 tools and scopes as stdio MCP. Notifications → `202` with no body; `GET`/`DELETE` → `405`. |
+| `POST` | `/api/mcp` | `Authorization: Bearer nyu_...` | Remote MCP JSON-RPC 2.0 (stateless Streamable HTTP), same 18 tools and scopes as stdio MCP. Notifications → `202` with no body; `GET`/`DELETE` → `405`. |
 | `GET` | `/api/app/projects/:id/repo` | Session + CSRF | Repository overview: provider, open issues, open pull/merge requests. |
 | `POST` | `/api/app/projects/:id/repo/tasks` | Session + CSRF | Create a task from an issue: `{ "kind": "issue", "number": 12 }` (`pr`/`mr` accepted per provider). |
 | `POST` | `/api/webhooks/github` | HMAC `X-Hub-Signature-256` | `pull_request` event (`opened`, or `closed` with `merged: true`) → activity on the linked project; deliveries deduplicated by `X-GitHub-Delivery`. |
@@ -660,7 +660,7 @@ The four suites (`tests/api.test.js`, `tests/features.test.js`, `tests/cli.test.
 - JSON export/import: format, strict validation, atomic replacement, API keys and audit preserved, activity history cleared;
 - SSE: authentication, broadcast of UI and API mutations, clean stream shutdown;
 - `noyau` CLI and stdio MCP: main commands, `--json`, exit codes, `initialize`, `tools/list`, `tools/call`, JSON-RPC errors and `isError`;
-- remote HTTP MCP: Bearer, `405` on GET/DELETE, `202` for notifications, 17 tools, read/write scopes, sync, JSON-RPC errors and rate limit quota shared with `/api/v1`;
+- remote HTTP MCP: Bearer, `405` on GET/DELETE, `202` for notifications, 18 tools, read/write scopes, sync, JSON-RPC errors and rate limit quota shared with `/api/v1`;
 - shares: board/note creation, public access without session, no data leak (notes, local URL, port), token tampering, revocation, expiry (`410`) and anti-indexing headers;
 - mock GitHub/GitLab: reading issues/PRs/MRs, duplicate-free task creation, repository errors, signed webhooks (GitHub HMAC, GitLab token), deduplication, localized FR/EN non-undoable activity;
 - reminders: fake SMTP server, ntfy, Discord and signed webhook channels, direct task links, daily deduplication, missing configuration (`400`).
@@ -676,10 +676,22 @@ The four suites (`tests/api.test.js`, `tests/features.test.js`, `tests/cli.test.
 
 ### Updating the application
 
+**From the interface (Git/Pterodactyl install)** : click the update icon in the top bar (or open the **NOYAU update** window). It shows the version, branch, current commit, remote commits to pull and a log. **Check** runs `git fetch`. **Update** runs automatically, in order: `git fetch`, `git merge --ff-only origin/<branch>`, `npm ci --include=dev`, `npm run build`, then restarts the process. SQLite data is untouched; the schema is upgraded at startup.
+
+- Built-in update works when the app runs from a local Git repository (default branch `main`, set with `UPDATE_BRANCH`). It refuses to start when tracked files are modified (commit or revert them first).
+- It is disabled in Docker (no `.git` in the image) and outside a Git repository: the window shows the command to use.
+- **Automatic update**: with `AUTO_UPDATE=true`, NOYAU checks the repository every `UPDATE_CHECK_HOURS` hours (default 6) and applies the update when commits exist and the tree is clean.
+- Variables: `AUTO_UPDATE` (default `false`), `UPDATE_CHECK_HOURS` (1 to 168, default `6`), `UPDATE_BRANCH` (default `main`), `UPDATE_ENABLED=false` to disable, `UPDATE_RESTART=false` to skip the automatic restart after updating.
+- Restart launches `node server/index.js` again in the same folder (a 1.5 s delay lets the port free up). With Docker Compose, `restart: unless-stopped` also restarts the container if needed.
+
+**Manual update** :
+
 1. Back up `data/`.
 2. Replace the sources (without overwriting `.env` or `data/`).
 3. `npm ci --include=dev && npm run build`
 4. Restart the server; the schema is created/upgraded at startup.
+
+**CLI/MCP npm package**: the standalone `noyau-cli` package (CLI + stdio MCP server, no dependency) lives in `packages/noyau-cli/`. After `npm run pack:cli`, publish it with `npm publish ./packages/noyau-cli`; users install it with `npm install -g noyau-cli`. `npm run sync:cli` copies `bin/`, `cli/` and `shared/mcp.js` into the package.
 
 ---
 
@@ -777,7 +789,7 @@ docker run -d --name noyau \
 
 ### 10.3 Update, backup and restore
 
-**Update** (volume data is kept, the SQLite schema is migrated at startup):
+**Docker update** (volume data is kept, the SQLite schema is migrated at startup). The built-in interface update is not available in the Docker image: use these commands; enable `AUTO_UPDATE=true` only for Git/Pterodactyl installs:
 
 ```bash
 docker compose pull && docker compose up -d
@@ -1014,7 +1026,7 @@ curl -s  https://noyau.example.com/healthz
 | Frontend not built (`503`) | `dist/` missing | `npm run build`, then restart. |
 | Reloading `/api-access` fails with 404 | Old version or `/api` route used | The UI is served at `/api-access`; `/api` is reserved for server routes. |
 | Board does not update live | Proxy/reverse proxy buffering the SSE stream | Disable buffering on `/api/app/events` (Nginx: `proxy_buffering off;`), or reload the page. |
-| `noyau: command not found` | CLI not installed globally | `npm link` or `npm install -g .` from the repository, or call `node bin/noyau.js`. |
+| `noyau: command not found` | CLI not installed globally | `npm install -g noyau-cli`, or `npm link` / `npm install -g .` from the repository. |
 | CLI/MCP: `401` or `403 insufficient_scope` | Missing, expired key or missing scope | Check `NOYAU_API_KEY` (or `NOYAU_KEY`) and the key scopes; see `noyau status`. |
 
 Logging: the server writes to standard output and standard error (visible in the Pterodactyl console or through `docker compose logs noyau`). Secrets, session tokens, API keys and passwords are never logged.
@@ -1030,7 +1042,9 @@ The `noyau` CLI and the MCP server live in `bin/` and `cli/`, with no extra depe
 ### 14.1 Install and use the CLI
 
 ```bash
-npm link                 # or npm install -g . from the repository
+npm install -g noyau-cli  # standalone npm package (CLI + MCP)
+# or from the repository:
+npm link                 # or npm install -g .
 # inside the Docker image:
 docker compose exec noyau node /app/bin/noyau.js --version
 ```
@@ -1050,6 +1064,7 @@ export NOYAU_PROJECT="orbite"
 
 noyau status
 noyau projects --all
+noyau projects delete old-project --json
 noyau tasks orbite --status todo
 noyau task add orbite "Fix MQTT reconnect" --priority high --due 2026-12-31
 noyau task add "Title only when a single active project exists" --due 2026-12-31
@@ -1066,13 +1081,14 @@ noyau help
 - `task add` and `note add` accept `--json`, `--project <ref>`; `--body -` reads content from standard input; statuses accept aliases, including French (`todo`, `doing`, `done`, `en cours`, `fait`).
 - `task add` and `note add` accept the short form `noyau task add "…"`: the project is taken from `--project`, `NOYAU_PROJECT`, or automatically if only one active project exists (otherwise the command lists the active projects to choose from).
 - `--due YYYY-MM-DD` expects a real date; `noyau today` computes the machine's local date and groups open tasks into **En retard** (overdue) / **Aujourd’hui** (today). With `projects:read`, archived projects are excluded as in the UI; with a `tasks:read`-only key, projects are not accessible and tasks are shown with their project ID.
+- `projects delete <project>` permanently deletes a project and all its content (tasks, notes, shares, history); the `projects:write` scope is required and `--json` prints the raw response.
 - Exit codes: `0` success, `1` API or network error, `2` usage error. No secret is shown; `NOYAU_DEBUG=1` shows technical traces when needed.
 
 ### 14.2 MCP server (Claude Desktop, Cursor, compatible stdio clients)
 
 `noyau mcp` starts a local MCP server over **stdio**: line-delimited JSON-RPC 2.0, no SDK, `stdout` reserved for the protocol and logs on `stderr`. Supported protocol versions: `2025-06-18`, `2025-03-26`, `2024-11-05`. Methods: `initialize`, `notifications/initialized`, `ping`, `tools/list`, `tools/call`; standard JSON-RPC errors (`-32700`, `-32600`, `-32601`, `-32602`).
 
-Exposed tools (17): `noyau_whoami`, `noyau_get_snapshot`, `noyau_list_projects`, `noyau_get_project`, `noyau_create_project`, `noyau_update_project`, `noyau_list_tasks`, `noyau_create_task`, `noyau_update_task`, `noyau_move_task`, `noyau_delete_task`, `noyau_list_notes`, `noyau_create_note`, `noyau_update_note`, `noyau_delete_note`, `noyau_sync`, `noyau_list_activity`. Each tool returns a JSON `text` block; an API error comes back with `isError: true` so the agent can read the message without looping.
+Exposed tools (18): `noyau_whoami`, `noyau_get_snapshot`, `noyau_list_projects`, `noyau_get_project`, `noyau_create_project`, `noyau_update_project`, `noyau_delete_project`, `noyau_list_tasks`, `noyau_create_task`, `noyau_update_task`, `noyau_move_task`, `noyau_delete_task`, `noyau_list_notes`, `noyau_create_note`, `noyau_update_note`, `noyau_delete_note`, `noyau_sync`, `noyau_list_activity`. Each tool returns a JSON `text` block; an API error comes back with `isError: true` so the agent can read the message without looping.
 
 Example configuration (Claude Desktop, Cursor or another stdio MCP client):
 
@@ -1116,7 +1132,7 @@ Example configuration (Claude Desktop, Cursor or another stdio MCP client):
 
 ### 14.4 Remote MCP, reminders, repositories and shares
 
-- **Remote HTTP MCP**: `POST https://your-domain/api/mcp` with `Authorization: Bearer nyu_...`, `Content-Type: application/json` and JSON-RPC 2.0. The server is stateless: `initialize`, `ping`, `tools/list`, `tools/call`; notifications (`notifications/initialized`, etc.) return `202` with no body; `GET`/`DELETE` return `405`. The 17 tools, argument schemas, scopes, validation and audit log are identical to `/api/v1` and stdio MCP; calls per key share the same rate limit. Generic client configuration:
+- **Remote HTTP MCP**: `POST https://your-domain/api/mcp` with `Authorization: Bearer nyu_...`, `Content-Type: application/json` and JSON-RPC 2.0. The server is stateless: `initialize`, `ping`, `tools/list`, `tools/call`; notifications (`notifications/initialized`, etc.) return `202` with no body; `GET`/`DELETE` return `405`. The 18 tools, argument schemas, scopes, validation and audit log are identical to `/api/v1` and stdio MCP; calls per key share the same rate limit. Generic client configuration:
 
 ```json
 {

@@ -1,0 +1,38 @@
+{
+  "name": "noyau-cli",
+  "version": "1.3.0",
+  "description": "CLI et serveur MCP de NOYAU — pilotage à distance de projets, tâches et notes par API REST.",
+  "type": "module",
+  "bin": {
+    "noyau": "bin/noyau.js"
+  },
+  "files": [
+    "bin",
+    "cli",
+    "shared",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "sync": "node scripts/sync.js"
+  },
+  "keywords": [
+    "noyau",
+    "cli",
+    "mcp",
+    "projects",
+    "tasks",
+    "notes"
+  ],
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/nexos20lv/noyau.git",
+    "directory": "packages/noyau-cli"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

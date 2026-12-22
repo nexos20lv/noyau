@@ -184,7 +184,7 @@ test('MCP distant HTTP — auth, protocole, outils et scopes', async () => {
 
     const list = await mcp(readKey.token, { jsonrpc: '2.0', id: 2, method: 'tools/list' });
     assert.equal(list.status, 200);
-    assert.equal(list.json.result.tools.length, 17);
+    assert.equal(list.json.result.tools.length, 18);
     assert.ok(list.json.result.tools.some((tool) => tool.name === 'noyau_sync'));
 
     const callTool = async (token, name, args = {}) => {

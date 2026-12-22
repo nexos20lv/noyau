@@ -74,6 +74,7 @@ VARIABLES D'ENVIRONNEMENT
 COMMANDES
   status [--json]                                  Identité de la clé API
   projects [--all] [--json]                        Liste des projets (actifs par défaut)
+  projects delete <projet> [--json]                Supprime un projet et tout son contenu
   tasks <projet> [--status <statut>] [--json]      Liste des tâches d'un projet
   task add [<projet>] <titre...> [options]         Ajoute une tâche
       --project <ref>  --details <texte>  --priority high|medium|low
@@ -302,7 +303,18 @@ async function cmdStatus(args, ctx) {
 
 async function cmdProjects(args, ctx) {
   const { flags, positionals } = parseArgs(args, { booleans: ['json', 'all'] });
-  if (positionals.length) throw new UsageError('projects n’accepte aucun argument positionnel.');
+  if (positionals[0] === 'delete') {
+    if (positionals.length !== 2) throw new UsageError('Usage : noyau projects delete <projet> [--json].');
+    const deleted = await ctx.client.delete(`/projects/${encodeURIComponent(positionals[1])}`);
+    if (flags.json) {
+      printJson(ctx.stdout, deleted);
+      return 0;
+    }
+    const label = deleted?.slug ? `/${deleted.slug}` : positionals[1];
+    ctx.stdout.write(`Projet supprimé : ${label}${deleted?.name ? ` (${deleted.name})` : ''}\n`);
+    return 0;
+  }
+  if (positionals.length) throw new UsageError('projects n’accepte aucun argument positionnel (sauf « projects delete <projet> »).');
   const projects = await ctx.client.get('/projects', { status: flags.all ? 'all' : 'active' });
   if (flags.json) {
     printJson(ctx.stdout, projects);

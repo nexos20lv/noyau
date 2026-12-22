@@ -8,6 +8,7 @@ import { t } from '../i18n.js';
 import { parseId, parseWith } from '../validate.js';
 import {
   createProject,
+  deleteProject,
   getProjectById,
   listProjects,
   updateProject,
@@ -31,6 +32,7 @@ import { subscribeEvents } from '../services/events.js';
 import { createShare, listProjectShares, revokeShare } from '../services/shares.js';
 import { getRepoOverview, createTaskFromRepoItem } from '../services/repos.js';
 import { getReminderStatus, runReminders } from '../services/reminders.js';
+import { checkForUpdates, getUpdateStatus, startUpdate } from '../services/updater.js';
 import {
   importSchema,
   keyCreateSchema,
@@ -214,6 +216,27 @@ router.get('/reminders', (req, res) => {
   res.json({ data: getReminderStatus() });
 });
 
+router.get(
+  '/update',
+  asyncRoute(async (req, res) => {
+    res.json({ data: await getUpdateStatus() });
+  }),
+);
+
+router.post(
+  '/update/check',
+  asyncRoute(async (req, res) => {
+    res.json({ data: await checkForUpdates() });
+  }),
+);
+
+router.post(
+  '/update/apply',
+  asyncRoute(async (req, res) => {
+    res.json({ data: await startUpdate() });
+  }),
+);
+
 router.post(
   '/reminders/run',
   asyncRoute(async (req, res) => {
@@ -231,6 +254,11 @@ router.patch('/projects/:id', (req, res) => {
   const id = parseId(req.params.id, 'labels.project');
   const data = parseWith(projectUpdateSchema, req.body ?? {});
   res.json({ data: updateProject(id, data, contextFrom(req)) });
+});
+
+router.delete('/projects/:id', (req, res) => {
+  const id = parseId(req.params.id, 'labels.project');
+  res.json({ data: deleteProject(id) });
 });
 
 router.post('/projects/:id/tasks', (req, res) => {
