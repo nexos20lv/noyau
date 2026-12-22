@@ -35,7 +35,7 @@ jobs:
           fi
           # Nettoie une branche distante qui porterait le même nom que le tag.
           if git ls-remote --exit-code --heads origin "$TAG" >/dev/null 2>&1; then
-            git push origin --delete "$TAG" || true
+            git push origin ":refs/heads/$TAG" || true
           fi
 
       - name: Create tag, release and Docker build
