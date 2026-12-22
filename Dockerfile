@@ -24,17 +24,22 @@ RUN npm run build \
 # --- Étape 2 : image d'exécution minimale ---
 FROM node:22-bookworm-slim AS runtime
 
+ARG GIT_SHA=unknown
+
 LABEL org.opencontainers.image.title="NOYAU — Dev Console" \
       org.opencontainers.image.description="Tableau de bord développeur personnel : projets, tâches, notes, clés API et API REST pour agents IA." \
       org.opencontainers.image.source="https://github.com/nexos20lv/noyau" \
       org.opencontainers.image.url="https://github.com/nexos20lv/noyau" \
       org.opencontainers.image.documentation="https://github.com/nexos20lv/noyau#10-docker-deployment" \
-      org.opencontainers.image.licenses="MIT"
+      org.opencontainers.image.licenses="MIT" \
+      org.opencontainers.image.revision=$GIT_SHA
 
 ENV NODE_ENV=production \
     HOST=0.0.0.0 \
     PORT=3000 \
-    DATA_DIR=/data
+    DATA_DIR=/data \
+    NOYAU_RUNTIME=docker \
+    NOYAU_REVISION=$GIT_SHA
 
 WORKDIR /app
 

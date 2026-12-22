@@ -76,17 +76,24 @@ async function runNpm(args, root, timeout = 300_000) {
 }
 
 async function accessInfo(root) {
-  if (process.env.UPDATE_ENABLED === 'false') return { enabled: false, reason: 'disabled' };
-  // Docker images ship neither .git nor the git binary, so they fall back to no_git.
+  if (process.env.UPDATE_ENABLED === 'false') {
+    return { enabled: false, reason: 'disabled', mode: null, canApply: false };
+  }
+  // Official image: no .git and no git binary. Check GitHub commits only.
+  if (process.env.NOYAU_RUNTIME === 'docker') {
+    return { enabled: true, reason: 'docker', mode: 'docker', canApply: false };
+  }
   // Pterodactyl containers with a cloned repository keep the built-in update.
-  if (!fs.existsSync(path.join(root, '.git'))) return { enabled: false, reason: 'no_git' };
+  if (!fs.existsSync(path.join(root, '.git'))) {
+    return { enabled: false, reason: 'no_git', mode: null, canApply: false };
+  }
   try {
     const inside = await git(['rev-parse', '--is-inside-work-tree'], { root });
-    if (inside !== 'true') return { enabled: false, reason: 'no_git' };
+    if (inside !== 'true') return { enabled: false, reason: 'no_git', mode: null, canApply: false };
   } catch {
-    return { enabled: false, reason: 'no_git' };
+    return { enabled: false, reason: 'no_git', mode: null, canApply: false };
   }
-  return { enabled: true, reason: null };
+  return { enabled: true, reason: null, mode: 'git', canApply: true };
 }
 
 function unavailableMessage(reason) {
@@ -121,23 +128,88 @@ async function refreshCommits(root) {
     : [];
 }
 
+function dockerRevision() {
+  const revision = String(process.env.NOYAU_REVISION || '').trim();
+  return /^[0-9a-f]{40}$/i.test(revision) ? revision : null;
+}
+
+async function githubFetch(apiPath) {
+  const base = String(process.env.GITHUB_API_URL || 'https://api.github.com').trim().replace(/\/+$/, '');
+  const headers = {
+    Accept: 'application/vnd.github+json',
+    'User-Agent': 'noyau',
+    'X-GitHub-Api-Version': '2022-11-28',
+  };
+  const token = config.repos?.github?.token;
+  if (token) headers.Authorization = `Bearer ${token}`;
+  const response = await fetch(`${base}${apiPath}`, {
+    headers,
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!response.ok) {
+    throw new Error(`GitHub API ${response.status}`);
+  }
+  return response.json();
+}
+
+async function refreshCommitsDocker() {
+  const repo = config.update.repo;
+  const branch = config.update.branch;
+  state.currentCommit = dockerRevision();
+  const head = await githubFetch(`/repos/${repo}/commits/${encodeURIComponent(branch)}`);
+  state.latestCommit = head?.sha ?? null;
+  if (!state.currentCommit) {
+    state.behind = 0;
+    state.available = false;
+    state.commits = [];
+    pushLog(t('update.revisionUnknown'));
+    return;
+  }
+  if (state.latestCommit === state.currentCommit) {
+    state.behind = 0;
+    state.available = false;
+    state.commits = [];
+    return;
+  }
+  let compare;
+  try {
+    compare = await githubFetch(`/repos/${repo}/compare/${state.currentCommit}...${encodeURIComponent(branch)}`);
+  } catch {
+    throw new Error(t('update.compareUnknown'));
+  }
+  const behind = Number(compare?.ahead_by) || 0;
+  state.behind = behind;
+  state.available = behind > 0;
+  state.commits = (compare?.commits || [])
+    .map((item) => ({
+      hash: String(item.sha || '').slice(0, 7),
+      subject: String(item.commit?.message || '').split('\n')[0],
+    }))
+    .reverse()
+    .slice(0, 20);
+}
+
 export async function getUpdateStatus(root = appRoot()) {
   const access = await accessInfo(root);
-  let dirty = state.dirty;
-  if (access.enabled) {
+  let dirty = access.mode === 'git' ? state.dirty : false;
+  if (access.mode === 'git') {
     try {
       dirty = await readDirty(root);
     } catch {
       // ignore
     }
   }
+  const currentCommit = state.currentCommit
+    ?? (access.mode === 'docker' ? dockerRevision() : null);
   return {
     enabled: access.enabled,
+    canApply: access.canApply,
+    mode: access.mode,
     reason: access.reason,
-    message: access.enabled ? null : unavailableMessage(access.reason),
+    message: access.reason ? unavailableMessage(access.reason) : null,
     version: readVersion(root),
     branch: config.update.branch,
-    currentCommit: state.currentCommit,
+    currentCommit,
     latestCommit: state.latestCommit,
     behind: state.behind,
     available: access.enabled ? state.available : false,
@@ -161,10 +233,15 @@ export async function checkForUpdates(root = appRoot()) {
   state.error = null;
   broadcastChange({ type: 'update', phase: 'checking' });
   try {
-    pushLog(`git fetch origin ${config.update.branch}`);
-    await git(['fetch', '--prune', 'origin', config.update.branch], { root, timeout: 120_000 });
-    await refreshCommits(root);
-    state.dirty = await readDirty(root);
+    if (access.mode === 'docker') {
+      pushLog(t('update.logDockerCheck').replace('{repo}', config.update.repo));
+      await refreshCommitsDocker();
+    } else {
+      pushLog(`git fetch origin ${config.update.branch}`);
+      await git(['fetch', '--prune', 'origin', config.update.branch], { root, timeout: 120_000 });
+      await refreshCommits(root);
+      state.dirty = await readDirty(root);
+    }
     state.checkedAt = new Date().toISOString();
     state.phase = 'idle';
     pushLog(state.available ? `${state.behind} commit(s) disponible(s)` : 'Déjà à jour');
@@ -219,7 +296,7 @@ async function runUpdate(root) {
 
 export async function startUpdate(root = appRoot()) {
   const access = await accessInfo(root);
-  if (!access.enabled) throw new AppError(409, 'update_unavailable', unavailableMessage(access.reason));
+  if (!access.canApply) throw new AppError(409, 'update_unavailable', unavailableMessage(access.reason));
   if (state.phase === 'updating' || state.phase === 'checking') {
     throw new AppError(409, 'update_running', t('update.busy'));
   }
@@ -279,7 +356,7 @@ export function startAutoUpdater() {
     if (stopped || state.phase === 'updating' || state.phase === 'checking') return;
     try {
       const status = await checkForUpdates();
-      if (status.enabled && !status.error && status.available && !status.dirty) {
+      if (status.canApply && !status.error && status.available && !status.dirty) {
         pushLog('Mise à jour automatique déclenchée');
         await startUpdate();
       }

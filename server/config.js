@@ -138,6 +138,7 @@ export const config = {
   update: {
     auto: booleanFromEnv(process.env.AUTO_UPDATE),
     branch: (process.env.UPDATE_BRANCH || 'main').trim() || 'main',
+    repo: (process.env.UPDATE_REPO || 'nexos20lv/noyau').trim() || 'nexos20lv/noyau',
     checkHours: intFromEnv(process.env.UPDATE_CHECK_HOURS, 6, { min: 1, max: 168 }),
   },
   auditMaxRows: 2000,

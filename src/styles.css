@@ -6582,3 +6582,31 @@ a.repo-item-title:hover {
   white-space: pre-wrap;
   word-break: break-word;
 }
+
+.update-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 24px 0;
+  padding: 10px 14px;
+  border: 1px solid var(--accent, #f05a28);
+  border-radius: 8px;
+  background: rgba(240, 90, 40, 0.08);
+  font-size: 13px;
+}
+
+.update-banner span {
+  flex: 1 1 220px;
+}
+
+.update-docker-hint {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.update-docker-hint p {
+  margin: 0;
+  font-size: 13px;
+}

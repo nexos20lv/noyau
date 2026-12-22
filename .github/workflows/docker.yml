@@ -148,6 +148,7 @@ jobs:
             --platform linux/amd64,linux/arm64 \
             --provenance=false \
             --sbom=false \
+            --build-arg GIT_SHA="${GITHUB_SHA}" \
             --output "type=image,\"name=${names}\",push=true,oci-mediatypes=false" \
             "${label_args[@]}" \
             --cache-from type=gha,scope=noyau-multi \
@@ -191,6 +192,7 @@ jobs:
             --platform linux/amd64,linux/arm64 \
             --provenance=false \
             --sbom=false \
+            --build-arg GIT_SHA="${GITHUB_SHA}" \
             --output "type=image,\"name=${names}\",push=true,oci-mediatypes=false" \
             "${label_args[@]}" \
             --cache-from type=gha,scope=noyau-multi \
