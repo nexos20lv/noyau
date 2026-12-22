@@ -1,6 +1,6 @@
 {
   "name": "noyau",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "private": true,
   "description": "NOYAU — tableau de bord développeur personnel, piloté par UI ou par API REST.",
   "type": "module",

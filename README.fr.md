@@ -701,7 +701,7 @@ L'application est publiée sous forme d'image Docker prête à l'emploi :
 - **GitHub Container Registry** : `ghcr.io/nexos20lv/noyau:latest` ;
 - **Docker Hub** : `docker.io/nexos20/noyau:latest` (aussi `nexos20/noyau:latest`).
 
-Les deux registres reçoivent la même image multi-architecture `linux/amd64` et `linux/arm64`, avec les mêmes tags (`latest`, `main`, `sha-…`, et tags de release comme `1.3`, `1.3.0`).
+Les deux registres reçoivent la même image multi-architecture `linux/amd64` et `linux/arm64`, avec les mêmes tags (`latest`, `main`, `sha-…`, et tags de release comme `1.4`, `1.4.0`).
 
 L'image est construite en deux étapes : Vite compile l'interface, puis les dépendances de développement sont retirées. Le conteneur final :
 

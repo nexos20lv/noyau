@@ -135,7 +135,7 @@ export default {
     foot1Text: 'Liste blanche vérifiée à chaque requête.',
     foot2Label: '02 / AGENTS',
     foot2Text: 'Clés API hachées, scopées et révocables.',
-    version: 'NOYAU v1.3',
+    version: 'NOYAU v1.4',
     localeTag: 'FR / EUR',
     notice: {
       denied: 'Cette adresse Google n’est pas autorisée. Demandez à l’administrateur d’ajouter votre e-mail à ALLOWED_EMAILS.',
