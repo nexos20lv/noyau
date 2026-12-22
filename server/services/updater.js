@@ -1,7 +1,9 @@
 import { execFile, spawn } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
+import zlib from 'node:zlib';
 import { config } from '../config.js';
 import { AppError } from '../errors.js';
 import { t } from '../i18n.js';
@@ -83,17 +85,17 @@ async function accessInfo(root) {
   if (process.env.NOYAU_RUNTIME === 'docker') {
     return { enabled: true, reason: 'docker', mode: 'docker', canApply: false };
   }
-  // Pterodactyl containers with a cloned repository keep the built-in update.
-  if (!fs.existsSync(path.join(root, '.git'))) {
-    return { enabled: false, reason: 'no_git', mode: null, canApply: false };
+  // Git checkout: full git update. Pterodactyl containers with a cloned repository too.
+  if (fs.existsSync(path.join(root, '.git'))) {
+    try {
+      const inside = await git(['rev-parse', '--is-inside-work-tree'], { root });
+      if (inside === 'true') return { enabled: true, reason: null, mode: 'git', canApply: true };
+    } catch {
+      // git absent or folder unusable: fall back to the GitHub archive.
+    }
   }
-  try {
-    const inside = await git(['rev-parse', '--is-inside-work-tree'], { root });
-    if (inside !== 'true') return { enabled: false, reason: 'no_git', mode: null, canApply: false };
-  } catch {
-    return { enabled: false, reason: 'no_git', mode: null, canApply: false };
-  }
-  return { enabled: true, reason: null, mode: 'git', canApply: true };
+  // Uploaded files without Git: download the GitHub archive on update.
+  return { enabled: true, reason: null, mode: 'archive', canApply: true };
 }
 
 function unavailableMessage(reason) {
@@ -133,8 +135,34 @@ function dockerRevision() {
   return /^[0-9a-f]{40}$/i.test(revision) ? revision : null;
 }
 
-async function githubFetch(apiPath) {
-  const base = String(process.env.GITHUB_API_URL || 'https://api.github.com').trim().replace(/\/+$/, '');
+function revisionFile() {
+  return path.join(config.dataDir, 'update-revision');
+}
+
+function readLocalRevision() {
+  try {
+    const value = fs.readFileSync(revisionFile(), 'utf8').trim();
+    return /^[0-9a-f]{40}$/i.test(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeLocalRevision(sha) {
+  if (!sha) return;
+  try {
+    fs.mkdirSync(config.dataDir, { recursive: true });
+    fs.writeFileSync(revisionFile(), `${sha}\n`);
+  } catch {
+    // ignore
+  }
+}
+
+function githubBase() {
+  return String(process.env.GITHUB_API_URL || 'https://api.github.com').trim().replace(/\/+$/, '');
+}
+
+function githubHeaders() {
   const headers = {
     Accept: 'application/vnd.github+json',
     'User-Agent': 'noyau',
@@ -142,8 +170,12 @@ async function githubFetch(apiPath) {
   };
   const token = config.repos?.github?.token;
   if (token) headers.Authorization = `Bearer ${token}`;
-  const response = await fetch(`${base}${apiPath}`, {
-    headers,
+  return headers;
+}
+
+async function githubFetch(apiPath) {
+  const response = await fetch(`${githubBase()}${apiPath}`, {
+    headers: githubHeaders(),
     signal: AbortSignal.timeout(15_000),
   });
   if (!response.ok) {
@@ -152,17 +184,27 @@ async function githubFetch(apiPath) {
   return response.json();
 }
 
-async function refreshCommitsDocker() {
+async function fetchRemoteHead() {
   const repo = config.update.repo;
   const branch = config.update.branch;
-  state.currentCommit = dockerRevision();
   const head = await githubFetch(`/repos/${repo}/commits/${encodeURIComponent(branch)}`);
-  state.latestCommit = head?.sha ?? null;
+  return {
+    sha: head?.sha ?? null,
+    subject: String(head?.commit?.message || '').split('\n')[0],
+  };
+}
+
+async function refreshCommitsRemote(mode) {
+  const repo = config.update.repo;
+  const branch = config.update.branch;
+  state.currentCommit = mode === 'docker' ? dockerRevision() : readLocalRevision();
+  const head = await fetchRemoteHead();
+  state.latestCommit = head.sha;
   if (!state.currentCommit) {
     state.behind = 0;
     state.available = false;
-    state.commits = [];
-    pushLog(t('update.revisionUnknown'));
+    state.commits = head.sha ? [{ hash: head.sha.slice(0, 7), subject: head.subject }] : [];
+    pushLog(t(mode === 'docker' ? 'update.revisionUnknown' : 'update.archiveRevisionUnknown'));
     return;
   }
   if (state.latestCommit === state.currentCommit) {
@@ -175,6 +217,13 @@ async function refreshCommitsDocker() {
   try {
     compare = await githubFetch(`/repos/${repo}/compare/${state.currentCommit}...${encodeURIComponent(branch)}`);
   } catch {
+    if (mode === 'archive') {
+      // Unknown local revision (for example an older installed file): offer a full sync.
+      state.behind = 1;
+      state.available = true;
+      state.commits = head.sha ? [{ hash: head.sha.slice(0, 7), subject: head.subject }] : [];
+      return;
+    }
     throw new Error(t('update.compareUnknown'));
   }
   const behind = Number(compare?.ahead_by) || 0;
@@ -189,6 +238,74 @@ async function refreshCommitsDocker() {
     .slice(0, 20);
 }
 
+/** Extract a GitHub tarball (gzip + ustar) without external tools or dependencies. */
+function extractTarGz(buffer, destDir) {
+  const tar = zlib.gunzipSync(buffer);
+  let offset = 0;
+  while (offset + 512 <= tar.length) {
+    const header = tar.subarray(offset, offset + 512);
+    if (header.every((byte) => byte === 0)) break;
+    const nameField = header.subarray(0, 100).toString('utf8').replace(/\0.*$/, '');
+    const prefix = header.subarray(345, 500).toString('utf8').replace(/\0.*$/, '');
+    const size = Number.parseInt(header.subarray(124, 136).toString('utf8').replace(/\0.*$/, '').trim() || '0', 8) || 0;
+    const type = String.fromCharCode(header[156] || 48);
+    const fullName = (prefix ? `${prefix}/${nameField}` : nameField).replace(/^\.\//, '');
+    offset += 512;
+    const content = tar.subarray(offset, offset + size);
+    offset += Math.ceil(size / 512) * 512;
+    if (['x', 'g', 'L', 'K'].includes(type)) continue;
+    const parts = fullName.split('/');
+    if (parts.length < 2) continue;
+    const rel = parts.slice(1).join('/');
+    if (!rel) continue;
+    const target = path.resolve(destDir, rel);
+    // Never write outside the temporary directory.
+    if (!target.startsWith(`${path.resolve(destDir)}${path.sep}`)) continue;
+    if (type === '5') {
+      fs.mkdirSync(target, { recursive: true });
+      continue;
+    }
+    if (type !== '0' && type !== '\0' && type !== '') continue;
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.writeFileSync(target, content);
+  }
+}
+
+function isProtectedEntry(name) {
+  if (['data', 'node_modules', '.git', 'dist'].includes(name)) return true;
+  if (name.startsWith('.env') && name !== '.env.example') return true;
+  return name.startsWith('noyau.sqlite');
+}
+
+async function downloadArchiveUpdate(root, sha) {
+  const repo = config.update.repo;
+  const ref = sha || config.update.branch;
+  const response = await fetch(`${githubBase()}/repos/${repo}/tarball/${encodeURIComponent(ref)}`, {
+    headers: githubHeaders(),
+    redirect: 'follow',
+    signal: AbortSignal.timeout(120_000),
+  });
+  if (!response.ok) throw new Error(`GitHub API ${response.status}`);
+  const buffer = Buffer.from(await response.arrayBuffer());
+  if (!buffer.length) throw new Error(t('update.archiveEmpty'));
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'noyau-update-'));
+  try {
+    extractTarGz(buffer, tempDir);
+    const entries = fs.readdirSync(tempDir);
+    if (!entries.length) throw new Error(t('update.archiveEmpty'));
+    for (const entry of entries) {
+      if (isProtectedEntry(entry)) {
+        pushLog(t('update.logArchiveSkip').replace('{name}', entry));
+        continue;
+      }
+      fs.cpSync(path.join(tempDir, entry), path.join(root, entry), { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+  writeLocalRevision(sha);
+}
+
 export async function getUpdateStatus(root = appRoot()) {
   const access = await accessInfo(root);
   let dirty = access.mode === 'git' ? state.dirty : false;
@@ -200,7 +317,7 @@ export async function getUpdateStatus(root = appRoot()) {
     }
   }
   const currentCommit = state.currentCommit
-    ?? (access.mode === 'docker' ? dockerRevision() : null);
+    ?? (access.mode === 'docker' ? dockerRevision() : access.mode === 'archive' ? readLocalRevision() : null);
   return {
     enabled: access.enabled,
     canApply: access.canApply,
@@ -233,9 +350,10 @@ export async function checkForUpdates(root = appRoot()) {
   state.error = null;
   broadcastChange({ type: 'update', phase: 'checking' });
   try {
-    if (access.mode === 'docker') {
-      pushLog(t('update.logDockerCheck').replace('{repo}', config.update.repo));
-      await refreshCommitsDocker();
+    if (access.mode === 'docker' || access.mode === 'archive') {
+      pushLog(t(access.mode === 'docker' ? 'update.logDockerCheck' : 'update.logArchiveCheck')
+        .replace('{repo}', config.update.repo));
+      await refreshCommitsRemote(access.mode);
     } else {
       pushLog(`git fetch origin ${config.update.branch}`);
       await git(['fetch', '--prune', 'origin', config.update.branch], { root, timeout: 120_000 });
@@ -255,28 +373,50 @@ export async function checkForUpdates(root = appRoot()) {
 }
 
 async function runUpdate(root) {
-  const branch = config.update.branch;
-  const remoteRef = `origin/${branch}`;
   try {
-    pushLog(t('update.logFetch'));
-    await git(['fetch', '--prune', 'origin', branch], { root, timeout: 120_000 });
-    const behind = Number(await git(['rev-list', '--count', `HEAD..${remoteRef}`], { root })) || 0;
-    if (!behind) {
-      state.phase = 'idle';
-      state.available = false;
-      state.behind = 0;
-      state.checkedAt = new Date().toISOString();
-      pushLog(t('update.logUpToDate'));
-      broadcastChange({ type: 'update', phase: state.phase });
-      return;
+    const access = await accessInfo(root);
+    if (access.mode === 'archive') {
+      const head = await fetchRemoteHead();
+      if (head.sha && readLocalRevision() === head.sha) {
+        state.phase = 'idle';
+        state.available = false;
+        state.behind = 0;
+        state.checkedAt = new Date().toISOString();
+        state.currentCommit = head.sha;
+        state.latestCommit = head.sha;
+        pushLog(t('update.logUpToDate'));
+        broadcastChange({ type: 'update', phase: state.phase });
+        return;
+      }
+      pushLog(t('update.logArchiveDownload')
+        .replace('{repo}', config.update.repo)
+        .replace('{branch}', config.update.branch));
+      await downloadArchiveUpdate(root, head.sha);
+      state.currentCommit = head.sha;
+      state.latestCommit = head.sha;
+    } else {
+      const branch = config.update.branch;
+      const remoteRef = `origin/${branch}`;
+      pushLog(t('update.logFetch'));
+      await git(['fetch', '--prune', 'origin', branch], { root, timeout: 120_000 });
+      const behind = Number(await git(['rev-list', '--count', `HEAD..${remoteRef}`], { root })) || 0;
+      if (!behind) {
+        state.phase = 'idle';
+        state.available = false;
+        state.behind = 0;
+        state.checkedAt = new Date().toISOString();
+        pushLog(t('update.logUpToDate'));
+        broadcastChange({ type: 'update', phase: state.phase });
+        return;
+      }
+      pushLog(t('update.logPull').replace('{count}', String(behind)));
+      await git(['merge', '--ff-only', remoteRef], { root, timeout: 60_000 });
     }
-    pushLog(t('update.logPull').replace('{count}', String(behind)));
-    await git(['merge', '--ff-only', remoteRef], { root, timeout: 60_000 });
     pushLog(t('update.logInstall'));
     await runNpm(['ci', '--include=dev'], root);
     pushLog(t('update.logBuild'));
     await runNpm(['run', 'build'], root);
-    await refreshCommits(root);
+    if (access.mode === 'git') await refreshCommits(root);
     state.dirty = false;
     state.phase = 'success';
     state.available = false;
@@ -300,7 +440,7 @@ export async function startUpdate(root = appRoot()) {
   if (state.phase === 'updating' || state.phase === 'checking') {
     throw new AppError(409, 'update_running', t('update.busy'));
   }
-  if (await readDirty(root)) {
+  if (access.mode === 'git' && await readDirty(root)) {
     state.dirty = true;
     throw new AppError(409, 'update_dirty', t('update.dirty'));
   }
