@@ -5,6 +5,7 @@ import { createApp } from './app.js';
 import { closeEventStreams } from './services/events.js';
 import { startReminderScheduler } from './services/reminders.js';
 import { startAutoUpdater } from './services/updater.js';
+import { flushOutboundWebhooks } from './services/outboundWebhooks.js';
 
 const app = createApp();
 const reminderScheduler = startReminderScheduler();
@@ -44,8 +45,13 @@ function shutdown(signal) {
   }, 10_000);
   forceTimer.unref();
 
-  server.close((error) => {
+  server.close(async (error) => {
     clearTimeout(forceTimer);
+    try {
+      await flushOutboundWebhooks();
+    } catch {
+      // Ignore queued delivery failures during shutdown.
+    }
     try {
       closeDatabase();
       console.log('[noyau] base fermée proprement. À bientôt.');

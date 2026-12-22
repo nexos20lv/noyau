@@ -2,7 +2,7 @@ import { Router } from 'express';
 import express from 'express';
 import { z } from 'zod';
 import { config } from '../config.js';
-import { requireCsrf, requireSession } from '../middleware.js';
+import { createRateLimiter, requireCsrf, requireSession } from '../middleware.js';
 import { AppError } from '../errors.js';
 import { t } from '../i18n.js';
 import { parseId, parseWith } from '../validate.js';
@@ -34,10 +34,28 @@ import { getRepoOverview, createTaskFromRepoItem } from '../services/repos.js';
 import { getReminderStatus, runReminders } from '../services/reminders.js';
 import { checkForUpdates, getUpdateStatus, startUpdate } from '../services/updater.js';
 import {
+  beginTwoFactorSetup,
+  disableTwoFactor,
+  enableTwoFactor,
+  getTwoFactorStatus,
+  regenerateBackupCodes,
+} from '../services/security.js';
+import { listSessions, revokeOtherSessions, revokeSession } from '../services/sessions.js';
+import {
+  createOutboundWebhook,
+  deleteOutboundWebhook,
+  listOutboundWebhooks,
+  testOutboundWebhook,
+  updateOutboundWebhook,
+} from '../services/outboundWebhooks.js';
+import { getStats } from '../services/stats.js';
+import {
   importSchema,
   keyCreateSchema,
   noteCreateSchema,
   noteUpdateSchema,
+  outboundWebhookCreateSchema,
+  outboundWebhookUpdateSchema,
   projectCreateSchema,
   projectUpdateSchema,
   repoTaskSchema,
@@ -46,15 +64,35 @@ import {
   taskCreateSchema,
   taskMoveSchema,
   taskUpdateSchema,
+  twoFactorCodeSchema,
 } from '../schemas.js';
 
 const router = Router();
+
+const twoFactorManageLimiter = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 12, name: '2fa-manage' });
+
+function limitTwoFactorManage(req, res, next) {
+  const result = twoFactorManageLimiter.check(req.session?.email || req.ip || 'unknown');
+  if (result.allowed) return next();
+  res.set('Retry-After', String(result.retryAfterSec));
+  return next(new AppError(429, 'rate_limited', t('auth.tooManyAttempts', { retryAfter: result.retryAfterSec })));
+}
 
 const activityQuerySchema = z
   .object({
     limit: z.coerce.number().int().min(1).max(200).default(100),
   })
   .strict();
+
+const statsQuerySchema = z
+  .object({
+    days: z.coerce.number().int().refine((value) => [7, 30, 90].includes(value), {
+      message: 'validation.statsRange',
+    }).default(30),
+  })
+  .strict();
+
+const sessionIdSchema = z.string().uuid();
 
 function contextFrom(req) {
   return { actor: actorFromRequest(req) };
@@ -212,6 +250,86 @@ router.delete('/shares/:id', (req, res) => {
   res.json({ data: revokeShare(id) });
 });
 
+router.get('/stats', (req, res) => {
+  const { days } = parseWith(statsQuerySchema, req.query);
+  res.json({ data: getStats({ days }) });
+});
+
+router.get('/security', (req, res) => {
+  res.json({
+    data: {
+      twoFactor: getTwoFactorStatus(req.session.email),
+      sessions: listSessions(req.session.email, req.session.id),
+      currentSessionId: req.session.id,
+    },
+  });
+});
+
+router.post('/security/2fa/setup', (req, res) => {
+  res.json({ data: beginTwoFactorSetup(req.session.email) });
+});
+
+router.post('/security/2fa/enable', limitTwoFactorManage, (req, res) => {
+  const { code } = parseWith(twoFactorCodeSchema, req.body ?? {});
+  res.json({ data: enableTwoFactor(req.session.email, code) });
+});
+
+router.post('/security/2fa/disable', limitTwoFactorManage, (req, res) => {
+  const { code } = parseWith(twoFactorCodeSchema, req.body ?? {});
+  res.json({ data: disableTwoFactor(req.session.email, code) });
+});
+
+router.post('/security/2fa/backup-codes', limitTwoFactorManage, (req, res) => {
+  const { code } = parseWith(twoFactorCodeSchema, req.body ?? {});
+  res.json({ data: regenerateBackupCodes(req.session.email, code) });
+});
+
+router.get('/sessions', (req, res) => {
+  res.json({
+    data: {
+      sessions: listSessions(req.session.email, req.session.id),
+      currentSessionId: req.session.id,
+    },
+  });
+});
+
+router.post('/sessions/revoke-others', (req, res) => {
+  res.json({ data: revokeOtherSessions(req.session.email, req.session.id) });
+});
+
+router.delete('/sessions/:id', (req, res) => {
+  const id = parseWith(sessionIdSchema, req.params.id);
+  res.json({ data: revokeSession(req.session.email, id, req.session.id) });
+});
+
+router.get('/webhooks', (req, res) => {
+  res.json({ data: listOutboundWebhooks() });
+});
+
+router.post('/webhooks', (req, res) => {
+  const data = parseWith(outboundWebhookCreateSchema, req.body ?? {});
+  res.status(201).json({ data: createOutboundWebhook(data) });
+});
+
+router.patch('/webhooks/:id', (req, res) => {
+  const id = parseId(req.params.id, 'labels.webhook');
+  const data = parseWith(outboundWebhookUpdateSchema, req.body ?? {});
+  res.json({ data: updateOutboundWebhook(id, data) });
+});
+
+router.delete('/webhooks/:id', (req, res) => {
+  const id = parseId(req.params.id, 'labels.webhook');
+  res.json({ data: deleteOutboundWebhook(id) });
+});
+
+router.post(
+  '/webhooks/:id/test',
+  asyncRoute(async (req, res) => {
+    const id = parseId(req.params.id, 'labels.webhook');
+    res.json({ data: await testOutboundWebhook(id) });
+  }),
+);
+
 router.get('/reminders', (req, res) => {
   res.json({ data: getReminderStatus() });
 });
@@ -303,7 +421,7 @@ router.delete('/notes/:id', (req, res) => {
 
 router.post('/activity/:id/undo', (req, res) => {
   const id = parseId(req.params.id, 'labels.action');
-  res.json({ data: undoActivity(id) });
+  res.json({ data: undoActivity(id, { actor: actorFromRequest(req) }) });
 });
 
 router.post('/keys', (req, res) => {

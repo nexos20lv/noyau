@@ -7,20 +7,39 @@ import { AppError, errorBody } from '../errors.js';
 import { localizeUserDisplayName, t } from '../i18n.js';
 import { parseWith } from '../validate.js';
 import {
+  LOGIN_CHALLENGE_COOKIE,
   OAUTH_COOKIE_PATH,
   OAUTH_NONCE_COOKIE,
+  clearLoginChallengeCookie,
   clearSessionCookie,
   consumeOAuthState,
+  createLoginChallenge,
   createOAuthState,
   createSession,
+  deleteLoginChallenge,
   deleteSessionByToken,
+  getLoginChallenge,
   timingSafeStringEqual,
 } from '../auth.js';
 import { createRateLimiter, requireCsrf, requireSession } from '../middleware.js';
+import { isTwoFactorEnabled, verifyTwoFactorLogin } from '../services/security.js';
 
 const router = Router();
 const authLimiter = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 40, name: 'auth' });
+const twoFactorLimiter = createRateLimiter({ windowMs: 10 * 60 * 1000, max: 12, name: '2fa' });
 const devLoginSchema = z.object({ email: z.string().trim().toLowerCase().max(254) }).strict();
+const twoFactorVerifySchema = z.object({
+  code: z.string().trim().min(4, 'validation.codeRequired').max(32, 'validation.codeRequired'),
+}).strict();
+
+function limitTwoFactor(req, res, next) {
+  const result = twoFactorLimiter.check(req.ip || req.socket.remoteAddress || 'unknown');
+  if (result.allowed) return next();
+  res.set('Retry-After', String(result.retryAfterSec));
+  return res.status(429).json(errorBody('rate_limited', t('auth.tooManyAttempts'), {
+    retryAfter: result.retryAfterSec,
+  }));
+}
 
 function limitAuth(req, res, next) {
   const result = authLimiter.check(req.ip || req.socket.remoteAddress || 'unknown');
@@ -147,7 +166,11 @@ router.get('/google/callback', limitAuth, async (req, res) => {
       return res.redirect(302, '/?auth=denied');
     }
     const name = typeof payload.name === 'string' ? payload.name.trim().slice(0, 80) : '';
-    createSession(res, { email, name });
+    if (isTwoFactorEnabled(email)) {
+      createLoginChallenge(res, { email, name, req });
+      return res.redirect(302, '/?auth=2fa');
+    }
+    createSession(res, { email, name, req });
     return res.redirect(302, '/');
   } catch (error) {
     console.error('[auth] échec de la connexion Google :', error.message);
@@ -164,7 +187,41 @@ router.post('/dev', limitAuth, express.json({ limit: '4kb', strict: true }), (re
   if (email !== config.devLoginEmail || !config.allowedEmails.has(email)) {
     throw new AppError(403, 'email_not_allowed', t('auth.devNotAllowed'));
   }
-  createSession(res, { email, name: t('auth.localDevName') });
+  if (isTwoFactorEnabled(email)) {
+    createLoginChallenge(res, { email, name: t('auth.localDevName'), req });
+    return res.json({ data: { ok: true, twoFactorRequired: true } });
+  }
+  createSession(res, { email, name: t('auth.localDevName'), req });
+  return res.json({ data: { ok: true } });
+});
+
+router.get('/2fa/status', (req, res) => {
+  const token = req.cookies?.[LOGIN_CHALLENGE_COOKIE];
+  const challenge = getLoginChallenge(token);
+  if (!challenge) clearLoginChallengeCookie(res);
+  res.json({ data: { pending: Boolean(challenge), expiresAt: challenge?.expires_at ?? null } });
+});
+
+router.post('/2fa/cancel', (req, res) => {
+  deleteLoginChallenge(req.cookies?.[LOGIN_CHALLENGE_COOKIE]);
+  clearLoginChallengeCookie(res);
+  res.json({ data: { ok: true } });
+});
+
+router.post('/2fa/verify', limitTwoFactor, express.json({ limit: '4kb', strict: true }), (req, res) => {
+  const token = req.cookies?.[LOGIN_CHALLENGE_COOKIE];
+  const challenge = getLoginChallenge(token);
+  if (!challenge) {
+    clearLoginChallengeCookie(res);
+    throw new AppError(401, 'twofa_challenge_invalid', t('auth.twofaChallengeInvalid'));
+  }
+  const { code } = parseWith(twoFactorVerifySchema, req.body ?? {});
+  if (!verifyTwoFactorLogin(challenge.email, code)) {
+    throw new AppError(401, 'twofa_invalid_code', t('auth.twofaInvalidCode'));
+  }
+  deleteLoginChallenge(token);
+  clearLoginChallengeCookie(res);
+  createSession(res, { email: challenge.email, name: challenge.name, req });
   res.json({ data: { ok: true } });
 });
 

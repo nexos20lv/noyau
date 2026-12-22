@@ -188,6 +188,79 @@ export const repoTaskSchema = z
   })
   .strict();
 
+export const OUTBOUND_WEBHOOK_EVENTS = ['task.status_changed', 'task.created', 'task.deleted'];
+
+const BLOCKED_WEBHOOK_HOSTS = new Set([
+  'metadata.google.internal',
+  'metadata.goog',
+  'metadata.azure.com',
+  'instance-data',
+  'metadata',
+]);
+
+/** True for link-local addresses and cloud metadata hostnames (SSRF guard). */
+export function isLinkLocalHost(hostname) {
+  const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
+  if (!host) return false;
+  if (BLOCKED_WEBHOOK_HOSTS.has(host) || host.endsWith('.metadata.google.internal')) return true;
+  if (/^169\.254\.\d{1,3}\.\d{1,3}$/.test(host)) return true;
+  if (/^::ffff:(?:169\.254\.|a9fe:)/.test(host)) return true;
+  const v6 = host.split('%')[0];
+  if (/^fe[89ab][0-9a-f]?:/.test(v6)) return true;
+  return false;
+}
+
+const outboundWebhookUrlSchema = httpUrlSchema.refine((value) => {
+  try {
+    const url = new URL(value);
+    return !url.username && !url.password && !isLinkLocalHost(url.hostname);
+  } catch {
+    return false;
+  }
+}, 'validation.urlBlocked');
+
+const outboundWebhookFields = {
+  name: z.string().trim().min(1, 'validation.nameRequired').max(60, 'validation.max60'),
+  url: outboundWebhookUrlSchema,
+  secret: z.string().max(200, 'validation.max200'),
+  events: z
+    .array(z.enum(OUTBOUND_WEBHOOK_EVENTS))
+    .min(1, 'validation.minOneEvent')
+    .max(OUTBOUND_WEBHOOK_EVENTS.length)
+    .transform((items) => [...new Set(items)]),
+  format: z.enum(['json', 'discord']),
+  active: z.boolean(),
+};
+
+export const outboundWebhookCreateSchema = z
+  .object({
+    name: outboundWebhookFields.name,
+    url: outboundWebhookFields.url,
+    secret: outboundWebhookFields.secret.default(''),
+    events: outboundWebhookFields.events.default(['task.status_changed']),
+    format: outboundWebhookFields.format.default('json'),
+    active: outboundWebhookFields.active.default(true),
+  })
+  .strict();
+
+export const outboundWebhookUpdateSchema = z
+  .object({
+    name: outboundWebhookFields.name.optional(),
+    url: outboundWebhookFields.url.optional(),
+    secret: outboundWebhookFields.secret.optional(),
+    events: outboundWebhookFields.events.optional(),
+    format: outboundWebhookFields.format.optional(),
+    active: outboundWebhookFields.active.optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, 'validation.noFields');
+
+export const twoFactorCodeSchema = z
+  .object({
+    code: z.string().trim().min(4, 'validation.codeRequired').max(32, 'validation.codeRequired'),
+  })
+  .strict();
+
 export const searchQuerySchema = z
   .string()
   .trim()

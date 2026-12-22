@@ -1,4 +1,4 @@
-import { db } from '../db.js';
+import { db, transaction } from '../db.js';
 import { AppError, notFound, validationError } from '../errors.js';
 import { t } from '../i18n.js';
 import {
@@ -176,7 +176,7 @@ function runNoteUpsert(op, context) {
   }, context);
 }
 
-export const applySync = db.transaction((payload, context = {}) => {
+export const applySync = transaction((payload, context = {}) => {
   const projectOps = payload.projects ?? [];
   const taskOps = payload.tasks ?? [];
   const noteOps = payload.notes ?? [];

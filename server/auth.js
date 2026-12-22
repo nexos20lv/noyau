@@ -5,8 +5,11 @@ import { config } from './config.js';
 export const SESSION_COOKIE = 'noyau_session';
 export const OAUTH_NONCE_COOKIE = 'noyau_oauth_nonce';
 export const OAUTH_COOKIE_PATH = '/api/auth/google';
+export const LOGIN_CHALLENGE_COOKIE = 'noyau_login_challenge';
+export const LOGIN_CHALLENGE_PATH = '/api/auth';
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 const OAUTH_STATE_MAX = 500;
+const LOGIN_CHALLENGE_TTL_MS = 5 * 60 * 1000;
 
 const oauthStates = new Map();
 
@@ -31,14 +34,16 @@ export function clearSessionCookie(res) {
   res.clearCookie(SESSION_COOKIE, baseCookieOptions());
 }
 
-export function createSession(res, { email, name = '' }) {
+export function createSession(res, { email, name = '', req = null }) {
   const token = randomBytes(32).toString('base64url');
   const csrfToken = randomBytes(32).toString('base64url');
   const now = new Date();
   const expiresAt = new Date(now.getTime() + config.sessionTtlMs);
+  const ip = req?.ip || req?.socket?.remoteAddress || null;
+  const userAgent = String(req?.get?.('user-agent') || '').trim().slice(0, 300) || null;
   db.prepare(
-    `INSERT INTO sessions (id, token_hash, csrf_token, email, name, created_at, expires_at, last_seen_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO sessions (id, token_hash, csrf_token, email, name, created_at, expires_at, last_seen_at, ip, user_agent)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     randomUUID(),
     hashSessionToken(token),
@@ -48,9 +53,62 @@ export function createSession(res, { email, name = '' }) {
     now.toISOString(),
     expiresAt.toISOString(),
     now.toISOString(),
+    ip,
+    userAgent,
   );
   setSessionCookie(res, token);
   return { csrfToken, expiresAt: expiresAt.toISOString() };
+}
+
+export function createLoginChallenge(res, { email, name = '', req = null }) {
+  const token = randomBytes(32).toString('base64url');
+  const now = new Date();
+  const expiresAt = new Date(now.getTime() + LOGIN_CHALLENGE_TTL_MS);
+  db.prepare('DELETE FROM login_challenges WHERE expires_at <= ?').run(now.toISOString());
+  db.prepare(
+    `INSERT INTO login_challenges (id, token_hash, email, name, created_at, expires_at)
+     VALUES (?, ?, ?, ?, ?, ?)`,
+  ).run(
+    randomUUID(),
+    hashSessionToken(token),
+    email,
+    name,
+    now.toISOString(),
+    expiresAt.toISOString(),
+  );
+  res.cookie(LOGIN_CHALLENGE_COOKIE, token, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: config.secureCookies,
+    path: LOGIN_CHALLENGE_PATH,
+    maxAge: LOGIN_CHALLENGE_TTL_MS,
+  });
+  return { expiresAt: expiresAt.toISOString() };
+}
+
+export function getLoginChallenge(token) {
+  if (!token || typeof token !== 'string') return null;
+  const row = db.prepare('SELECT * FROM login_challenges WHERE token_hash = ?').get(hashSessionToken(token));
+  if (!row) return null;
+  if (row.expires_at <= new Date().toISOString()) {
+    db.prepare('DELETE FROM login_challenges WHERE id = ?').run(row.id);
+    return null;
+  }
+  return row;
+}
+
+export function deleteLoginChallenge(token) {
+  if (!token) return;
+  db.prepare('DELETE FROM login_challenges WHERE token_hash = ?').run(hashSessionToken(token));
+}
+
+export function clearLoginChallengeCookie(res) {
+  res.clearCookie(LOGIN_CHALLENGE_COOKIE, {
+    httpOnly: true,
+    sameSite: 'lax',
+    secure: config.secureCookies,
+    path: LOGIN_CHALLENGE_PATH,
+  });
 }
 
 export function findSessionByToken(token) {
@@ -71,7 +129,9 @@ export function touchSession(sessionId, lastSeenAt) {
 }
 
 export function cleanupExpiredSessions() {
-  db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(new Date().toISOString());
+  const now = new Date().toISOString();
+  db.prepare('DELETE FROM sessions WHERE expires_at <= ?').run(now);
+  db.prepare('DELETE FROM login_challenges WHERE expires_at <= ?').run(now);
 }
 
 export function csrfMatches(expected, provided) {

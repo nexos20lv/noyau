@@ -1,8 +1,9 @@
-import { db } from '../db.js';
+import { db, transaction } from '../db.js';
 import { notFound, validationError } from '../errors.js';
 import { t } from '../i18n.js';
 import { nowIso, requireProjectRow, touchProject } from './projects.js';
 import { clipLabel, recordActivity } from './activity.js';
+import { enqueueTaskEvent } from './outboundWebhooks.js';
 
 const STATUS_ORDER = "CASE status WHEN 'TODO' THEN 0 WHEN 'IN_PROGRESS' THEN 1 ELSE 2 END";
 
@@ -124,7 +125,7 @@ function applyMove(existing, targetStatus, position, timestamp) {
   rewriteColumn(existing.project_id, targetStatus, targetIds);
 }
 
-export const createTask = db.transaction((projectId, data, context = {}) => {
+export const createTask = transaction((projectId, data, context = {}) => {
   requireProjectRow(projectId);
   const timestamp = nowIso();
   const status = data.status ?? 'TODO';
@@ -164,10 +165,11 @@ export const createTask = db.transaction((projectId, data, context = {}) => {
       after: task,
     });
   }
+  enqueueTaskEvent('task.created', { projectId, task, actor: context.actor ?? null });
   return task;
 });
 
-export const updateTask = db.transaction((id, data, context = {}) => {
+export const updateTask = transaction((id, data, context = {}) => {
   const existing = getTaskRow(id);
   if (!existing) throw notFound(t('errors.taskNotFound'));
   const before = getTaskById(id);
@@ -205,10 +207,18 @@ export const updateTask = db.transaction((id, data, context = {}) => {
       after,
     });
   }
+  if (changed.length && before.status !== after.status) {
+    enqueueTaskEvent('task.status_changed', {
+      projectId: existing.project_id,
+      task: after,
+      previousTask: before,
+      actor: context.actor ?? null,
+    });
+  }
   return after;
 });
 
-export const moveTask = db.transaction((id, { status, position }, context = {}) => {
+export const moveTask = transaction((id, { status, position }, context = {}) => {
   const existing = getTaskRow(id);
   if (!existing) throw notFound(t('errors.taskNotFound'));
   const before = getTaskById(id);
@@ -232,10 +242,18 @@ export const moveTask = db.transaction((id, { status, position }, context = {}) 
       after,
     });
   }
+  if (before.status !== after.status) {
+    enqueueTaskEvent('task.status_changed', {
+      projectId: existing.project_id,
+      task: after,
+      previousTask: before,
+      actor: context.actor ?? null,
+    });
+  }
   return after;
 });
 
-export const deleteTask = db.transaction((id, context = {}) => {
+export const deleteTask = transaction((id, context = {}) => {
   const existing = getTaskRow(id);
   if (!existing) throw notFound(t('errors.taskNotFound'));
   const before = getTaskById(id);
@@ -256,11 +274,16 @@ export const deleteTask = db.transaction((id, context = {}) => {
       after: null,
     });
   }
+  enqueueTaskEvent('task.deleted', {
+    projectId: existing.project_id,
+    task: before,
+    actor: context.actor ?? null,
+  });
   return { id, projectId: existing.project_id };
 });
 
 /** Re-insert a deleted task for an undo, keeping its id, fields and column rank. */
-export const restoreDeletedTask = db.transaction((task) => {
+export const restoreDeletedTask = transaction((task, context = {}) => {
   requireProjectRow(task.projectId);
   const timestamp = nowIso();
   db.prepare(
@@ -285,5 +308,11 @@ export const restoreDeletedTask = db.transaction((task) => {
   ids.splice(index, 0, task.id);
   rewriteColumn(task.projectId, task.status, ids);
   touchProject(task.projectId, timestamp);
-  return getTaskById(task.id);
+  const restored = getTaskById(task.id);
+  enqueueTaskEvent('task.created', {
+    projectId: task.projectId,
+    task: restored,
+    actor: context.actor ?? null,
+  });
+  return restored;
 });

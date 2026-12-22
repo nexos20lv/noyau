@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import Database from 'better-sqlite3';
 import { config } from './config.js';
 
@@ -22,7 +23,9 @@ CREATE TABLE IF NOT EXISTS sessions (
   name TEXT NOT NULL DEFAULT '',
   created_at TEXT NOT NULL,
   expires_at TEXT NOT NULL,
-  last_seen_at TEXT NOT NULL
+  last_seen_at TEXT NOT NULL,
+  ip TEXT,
+  user_agent TEXT
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
@@ -160,6 +163,67 @@ CREATE TABLE IF NOT EXISTS webhook_deliveries (
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS idx_webhook_deliveries_received ON webhook_deliveries(received_at);
+
+CREATE TABLE IF NOT EXISTS user_security (
+  email TEXT PRIMARY KEY,
+  totp_secret TEXT,
+  totp_pending_secret TEXT,
+  totp_enabled INTEGER NOT NULL DEFAULT 0 CHECK (totp_enabled IN (0, 1)),
+  totp_enabled_at TEXT,
+  last_totp_step INTEGER,
+  updated_at TEXT NOT NULL
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS two_factor_backup_codes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  email TEXT NOT NULL,
+  code_hash TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  used_at TEXT
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_backup_codes_email ON two_factor_backup_codes(email, used_at);
+
+CREATE TABLE IF NOT EXISTS login_challenges (
+  id TEXT PRIMARY KEY,
+  token_hash TEXT NOT NULL UNIQUE,
+  email TEXT NOT NULL,
+  name TEXT NOT NULL DEFAULT '',
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_login_challenges_expires ON login_challenges(expires_at);
+
+CREATE TABLE IF NOT EXISTS outbound_webhooks (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL CHECK (length(name) BETWEEN 1 AND 60),
+  url TEXT NOT NULL,
+  secret TEXT NOT NULL DEFAULT '',
+  events TEXT NOT NULL DEFAULT '["task.status_changed"]',
+  format TEXT NOT NULL DEFAULT 'json' CHECK (format IN ('json', 'discord')),
+  active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL,
+  last_triggered_at TEXT,
+  last_status_code INTEGER,
+  last_error TEXT,
+  failure_count INTEGER NOT NULL DEFAULT 0 CHECK (failure_count >= 0)
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS outbound_webhook_deliveries (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  webhook_id INTEGER NOT NULL REFERENCES outbound_webhooks(id) ON DELETE CASCADE,
+  delivery_id TEXT NOT NULL,
+  event TEXT NOT NULL,
+  created_at TEXT NOT NULL,
+  status_code INTEGER,
+  ok INTEGER NOT NULL DEFAULT 0 CHECK (ok IN (0, 1)),
+  error TEXT,
+  duration_ms INTEGER NOT NULL DEFAULT 0
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_outbound_deliveries_webhook ON outbound_webhook_deliveries(webhook_id, id DESC);
 `;
 
 db.exec(SCHEMA);
@@ -170,8 +234,43 @@ if (!taskColumns.includes('due_date')) {
   db.exec('ALTER TABLE tasks ADD COLUMN due_date TEXT');
 }
 db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(due_date, status)');
+// Migration v4 : 2FA, journal des sessions (IP/agent) et webhooks sortants.
+const sessionColumns = db.prepare('PRAGMA table_info(sessions)').all().map((column) => column.name);
+if (!sessionColumns.includes('ip')) db.exec('ALTER TABLE sessions ADD COLUMN ip TEXT');
+if (!sessionColumns.includes('user_agent')) db.exec('ALTER TABLE sessions ADD COLUMN user_agent TEXT');
 const schemaVersion = db.pragma('user_version', { simple: true });
-if (schemaVersion < 3) db.pragma('user_version = 3');
+if (schemaVersion < 4) db.pragma('user_version = 4');
+
+const transactionHooks = new AsyncLocalStorage();
+
+/**
+ * Run fn in a SQLite transaction. Callbacks registered with afterCommit() are
+ * held until the outermost transaction commits and discarded on rollback, so
+ * outbound events never describe writes that were undone by a failed request.
+ */
+export function transaction(fn) {
+  const tx = db.transaction(fn);
+  return (...args) => {
+    if (transactionHooks.getStore()) return tx(...args);
+    const queue = [];
+    const result = transactionHooks.run(queue, () => tx(...args));
+    for (const callback of queue) {
+      try {
+        callback();
+      } catch (error) {
+        console.error('[transaction] action après commit impossible :', error.message);
+      }
+    }
+    return result;
+  };
+}
+
+/** Run immediately outside a transaction, or once it commits when inside one. */
+export function afterCommit(callback) {
+  const queue = transactionHooks.getStore();
+  if (queue) queue.push(callback);
+  else callback();
+}
 
 export function closeDatabase() {
   if (!db.open) return;

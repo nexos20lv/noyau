@@ -1,4 +1,4 @@
-import { db } from '../db.js';
+import { db, transaction } from '../db.js';
 import { validationError } from '../errors.js';
 import { t } from '../i18n.js';
 import { listProjects, nowIso } from './projects.js';
@@ -95,7 +95,7 @@ function checkImportIntegrity({ projects, tasks, notes }) {
  * Replace all projects, tasks, notes and project activity with the payload.
  * API keys, sessions and the API audit log are kept untouched.
  */
-export const importData = db.transaction((payload) => {
+export const importData = transaction((payload) => {
   const { projects, tasks, notes } = payload.data;
   checkImportIntegrity({ projects, tasks, notes });
 

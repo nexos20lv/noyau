@@ -10,6 +10,7 @@ import Shell from './components/Shell.jsx';
 import Overview from './pages/Overview.jsx';
 import Workspace from './pages/Workspace.jsx';
 import ApiAccess from './pages/ApiAccess.jsx';
+import Settings from './pages/Settings.jsx';
 import SharedView from './pages/SharedView.jsx';
 
 function BootScreen({ error, onRetry }) {
@@ -58,6 +59,7 @@ function Root() {
   const [user, setUser] = useState(null);
   const [bootstrap, setBootstrap] = useState(null);
   const [fatalError, setFatalError] = useState('');
+  const [twoFactorPending, setTwoFactorPending] = useState(false);
   const [liveRevision, setLiveRevision] = useState(0);
   const [notice, setNotice] = useState(() => new URLSearchParams(window.location.search).get('auth'));
   const { push } = useToast();
@@ -94,7 +96,18 @@ function Root() {
           else if (error.status === 0) setNotice('offline');
           else if (error.code === 'session_expired') setNotice('expired');
         }
-        setPhase('login');
+        if (error instanceof ApiError && error.status === 401) {
+          try {
+            const challenge = await api('/api/auth/2fa/status');
+            if (!cancelled && challenge?.pending) {
+              setTwoFactorPending(true);
+              setNotice(null);
+            }
+          } catch {
+            // No pending 2FA challenge.
+          }
+        }
+        if (!cancelled) setPhase('login');
         return;
       }
       if (cancelled) return;
@@ -130,6 +143,7 @@ function Root() {
     setUser(me.user);
     const data = await api('/api/app/bootstrap');
     setBootstrap(data);
+    setTwoFactorPending(false);
     setNotice(null);
     setFatalError('');
     setPhase('ready');
@@ -139,6 +153,7 @@ function Root() {
     setCsrfToken('');
     setUser(null);
     setBootstrap(null);
+    setTwoFactorPending(false);
     if (error?.code === 'email_not_allowed') setNotice('denied');
     else setNotice('expired');
     setPhase('login');
@@ -191,6 +206,7 @@ function Root() {
     setCsrfToken('');
     setUser(null);
     setBootstrap(null);
+    setTwoFactorPending(false);
     setNotice(null);
     setPhase('login');
   }, [push]);
@@ -198,7 +214,15 @@ function Root() {
   if (phase === 'loading') return <BootScreen />;
   if (phase === 'error') return <BootScreen error={fatalError} onRetry={() => window.location.reload()} />;
   if (phase === 'login') {
-    return <LoginScreen config={config} notice={notice} onAuthenticated={handleAuthenticated} />;
+    return (
+      <LoginScreen
+        config={config}
+        notice={notice}
+        onAuthenticated={handleAuthenticated}
+        twoFactorPending={twoFactorPending}
+        onTwoFactorChange={setTwoFactorPending}
+      />
+    );
   }
 
   return (
@@ -210,6 +234,7 @@ function Root() {
             <Overview
               bootstrap={bootstrap}
               refreshBootstrap={refreshBootstrap}
+              liveRevision={liveRevision}
               onAuthLost={onAuthLost}
             />
           )}
@@ -231,6 +256,15 @@ function Root() {
             <ApiAccess
               bootstrap={bootstrap}
               refreshBootstrap={refreshBootstrap}
+              onAuthLost={onAuthLost}
+            />
+          )}
+        />
+        <Route
+          path="/settings"
+          element={(
+            <Settings
+              liveRevision={liveRevision}
               onAuthLost={onAuthLost}
             />
           )}

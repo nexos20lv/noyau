@@ -1,4 +1,4 @@
-import { db } from '../db.js';
+import { db, transaction } from '../db.js';
 import { notFound, validationError } from '../errors.js';
 import { t } from '../i18n.js';
 import { nowIso, requireProjectRow, touchProject } from './projects.js';
@@ -58,7 +58,7 @@ function assertNoteIntegrity(note) {
   }
 }
 
-export const createNote = db.transaction((projectId, data, context = {}) => {
+export const createNote = transaction((projectId, data, context = {}) => {
   requireProjectRow(projectId);
   const timestamp = nowIso();
   const kind = data.kind ?? 'NOTE';
@@ -93,7 +93,7 @@ export const createNote = db.transaction((projectId, data, context = {}) => {
   return created;
 });
 
-export const updateNote = db.transaction((id, data, context = {}) => {
+export const updateNote = transaction((id, data, context = {}) => {
   const existing = getNoteRow(id);
   if (!existing) throw notFound(t('errors.noteNotFound'));
   const before = getNoteById(id);
@@ -132,7 +132,7 @@ export const updateNote = db.transaction((id, data, context = {}) => {
   return after;
 });
 
-export const deleteNote = db.transaction((id, context = {}) => {
+export const deleteNote = transaction((id, context = {}) => {
   const existing = getNoteRow(id);
   if (!existing) throw notFound(t('errors.noteNotFound'));
   const before = getNoteById(id);
@@ -156,7 +156,7 @@ export const deleteNote = db.transaction((id, context = {}) => {
 });
 
 /** Re-insert a deleted note for an undo, keeping its id and timestamps. */
-export const restoreDeletedNote = db.transaction((note) => {
+export const restoreDeletedNote = transaction((note) => {
   requireProjectRow(note.projectId);
   const timestamp = nowIso();
   db.prepare(

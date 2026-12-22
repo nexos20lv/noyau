@@ -1,4 +1,4 @@
-import { db } from '../db.js';
+import { db, transaction } from '../db.js';
 import { conflict, notFound } from '../errors.js';
 import { t } from '../i18n.js';
 import { clipLabel, recordActivity } from './activity.js';
@@ -162,7 +162,7 @@ function assertSlugAvailable(slug, exceptId = null) {
   }
 }
 
-export const createProject = db.transaction((data, context = {}) => {
+export const createProject = transaction((data, context = {}) => {
   const timestamp = nowIso();
   const slug = data.slug ? data.slug : uniqueSlug(slugify(data.name));
   if (data.slug) assertSlugAvailable(slug);
@@ -203,7 +203,7 @@ export const createProject = db.transaction((data, context = {}) => {
   return project;
 });
 
-export const updateProject = db.transaction((id, data, context = {}) => {
+export const updateProject = transaction((id, data, context = {}) => {
   const existing = getProjectRow(id);
   if (!existing) throw notFound(t('errors.projectNotFound'));
   const before = stripCounts(getProjectById(id));
@@ -263,7 +263,7 @@ export const updateProject = db.transaction((id, data, context = {}) => {
 });
 
 /** Restore an exact project snapshot (used by activity undo, including archived_at). */
-export const restoreProjectSnapshot = db.transaction((snapshot) => {
+export const restoreProjectSnapshot = transaction((snapshot) => {
   const existing = getProjectRow(snapshot.id);
   if (!existing) throw notFound(t('errors.projectNotFound'));
   assertSlugAvailable(snapshot.slug, snapshot.id);

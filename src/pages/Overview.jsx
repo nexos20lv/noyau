@@ -15,6 +15,7 @@ import { useI18n } from '../lib/i18n.jsx';
 import ProjectFormModal from '../components/ProjectFormModal.jsx';
 import ImportModal from '../components/ImportModal.jsx';
 import ReminderModal from '../components/ReminderModal.jsx';
+import StatsPanel from '../components/StatsPanel.jsx';
 import { EmptyBlock, PriorityBadge, ProgressBar, StatusTag } from '../components/ui.jsx';
 import { useToast } from '../components/Toast.jsx';
 
@@ -32,7 +33,7 @@ function AuditKey({ log, keysById }) {
   return <span className="muted">—</span>;
 }
 
-export default function Overview({ bootstrap, refreshBootstrap, onAuthLost }) {
+export default function Overview({ bootstrap, refreshBootstrap, liveRevision = 0, onAuthLost }) {
   const { t, lang } = useI18n();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -204,6 +205,8 @@ export default function Overview({ bootstrap, refreshBootstrap, onAuthLost }) {
           </div>
         )}
       </section>
+
+      <StatsPanel liveRevision={liveRevision} onAuthLost={onAuthLost} />
 
       <section className="repository">
         <div className="section-toolbar">

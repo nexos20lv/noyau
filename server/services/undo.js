@@ -1,4 +1,4 @@
-import { db } from '../db.js';
+import { db, transaction } from '../db.js';
 import { conflict, notFound } from '../errors.js';
 import { localizeActivitySummary, t } from '../i18n.js';
 import { getProjectById, getProjectRow, nowIso, restoreProjectSnapshot } from './projects.js';
@@ -17,8 +17,6 @@ import {
   updateNote,
 } from './notes.js';
 import { getActivityRow, markActivityUndone } from './activity.js';
-
-const NO_RECORD = { record: false };
 
 function businessState(entityType, snapshot) {
   if (!snapshot) return snapshot;
@@ -65,7 +63,7 @@ function taskConflict(message = t('undo.taskChanged')) {
   return conflict('activity_conflict', message);
 }
 
-function restoreTaskState(id, before) {
+function restoreTaskState(id, before, context) {
   const current = getTaskRow(id);
   if (!current) throw taskConflict(t('undo.taskGone'));
   updateTask(
@@ -76,7 +74,7 @@ function restoreTaskState(id, before) {
       priority: before.priority,
       dueDate: before.dueDate ?? null,
     },
-    NO_RECORD,
+    context,
   );
   const fresh = getTaskRow(id);
   if (fresh.status !== before.status || fresh.position !== before.position) {
@@ -84,7 +82,7 @@ function restoreTaskState(id, before) {
       .prepare('SELECT id FROM tasks WHERE project_id = ? AND status = ? AND id != ? ORDER BY position, id')
       .all(before.projectId, before.status, id);
     const position = Math.max(0, Math.min(Number(before.position) || 0, targetIds.length));
-    moveTask(id, { status: before.status, position }, NO_RECORD);
+    moveTask(id, { status: before.status, position }, context);
   }
   if (before.status === 'DONE') {
     const completedAt = before.completedAt ?? nowIso();
@@ -94,7 +92,7 @@ function restoreTaskState(id, before) {
   }
 }
 
-function restoreNoteState(id, before) {
+function restoreNoteState(id, before, context) {
   updateNote(
     id,
     {
@@ -103,7 +101,7 @@ function restoreNoteState(id, before) {
       body: before.body,
       url: before.url ?? null,
     },
-    NO_RECORD,
+    context,
   );
 }
 
@@ -111,12 +109,15 @@ function restoreNoteState(id, before) {
  * Undo one recorded activity entry. The current entity state must still match
  * the "after" snapshot, otherwise the undo is refused with 409.
  */
-export const undoActivity = db.transaction((activityId) => {
+export const undoActivity = transaction((activityId, context = {}) => {
   const row = getActivityRow(activityId);
   if (!row) throw notFound(t('undo.actionNotFound'));
   if (row.undone_at) throw conflict('activity_already_undone', t('undo.alreadyUndone'));
   if (!row.undoable) throw conflict('activity_not_undoable', t('undo.notUndoable'));
 
+  // Undo does not add a new activity entry, but it must still notify outbound
+  // webhooks and attribute the undo to the caller.
+  const noRecord = { record: false, actor: context.actor ?? null };
   const { before, after, meta } = row.parsedData ?? {};
   const timestamp = nowIso();
 
@@ -152,18 +153,18 @@ export const undoActivity = db.transaction((activityId) => {
       const current = getTaskRow(after.id);
       if (!current) throw conflict('activity_conflict', t('undo.taskGone'));
       if (!sameTaskState(getTaskById(after.id), after)) throw taskConflict();
-      deleteTask(after.id, NO_RECORD);
+      deleteTask(after.id, noRecord);
     } else if (row.action === 'deleted') {
       if (!before?.id) throw conflict('activity_conflict', t('undo.incompleteSnapshot'));
       if (!getProjectRow(before.projectId)) throw conflict('activity_conflict', t('undo.projectOfTaskGone'));
       if (getTaskRow(before.id)) throw conflict('activity_conflict', t('undo.taskIdTaken'));
-      restoreDeletedTask(before);
+      restoreDeletedTask(before, noRecord);
     } else {
       if (!before?.id || !after?.id) throw conflict('activity_conflict', t('undo.incompleteSnapshot'));
       const current = getTaskRow(after.id);
       if (!current) throw taskConflict(t('undo.taskGone'));
       if (!sameTaskState(getTaskById(after.id), after)) throw taskConflict();
-      restoreTaskState(after.id, before);
+      restoreTaskState(after.id, before, noRecord);
     }
   } else if (row.entity_type === 'note') {
     if (row.action === 'created') {
@@ -172,7 +173,7 @@ export const undoActivity = db.transaction((activityId) => {
       if (!sameNoteState(current, after)) {
         throw conflict('activity_conflict', t('undo.noteChanged'));
       }
-      deleteNote(after.id, NO_RECORD);
+      deleteNote(after.id, noRecord);
     } else if (row.action === 'deleted') {
       if (!before?.id) throw conflict('activity_conflict', t('undo.incompleteSnapshot'));
       if (!getProjectRow(before.projectId)) throw conflict('activity_conflict', t('undo.projectOfNoteGone'));
@@ -186,7 +187,7 @@ export const undoActivity = db.transaction((activityId) => {
       if (!sameNoteState(current, after)) {
         throw conflict('activity_conflict', t('undo.noteChanged'));
       }
-      restoreNoteState(after.id, before);
+      restoreNoteState(after.id, before, noRecord);
     }
   } else {
     throw conflict('activity_conflict', t('undo.unknownActionType'));

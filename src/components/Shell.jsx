@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { LogOut, Menu, RefreshCw, Search, X } from 'lucide-react';
+import { LogOut, Menu, RefreshCw, Search, ShieldCheck, X } from 'lucide-react';
 import { Brand } from './Brand.jsx';
 import LanguageSwitch from './LanguageSwitch.jsx';
 import SearchOverlay from './SearchOverlay.jsx';
@@ -54,6 +54,7 @@ export default function Shell({ user, bootstrap, onLogout, onAuthLost, children 
   const archivedCount = bootstrap.projects.length - activeProjects.length;
   const inProjects = location.pathname === '/' || location.pathname.startsWith('/projects/');
   const inApi = location.pathname.startsWith('/api-access');
+  const inSettings = location.pathname.startsWith('/settings');
   const currentProjectId = Number(location.pathname.match(/^\/projects\/(\d+)/)?.[1]) || null;
 
   useEffect(() => {
@@ -80,8 +81,10 @@ export default function Shell({ user, bootstrap, onLogout, onAuthLost, children 
 
   useEffect(() => {
     if (inProjects) return;
-    document.title = inApi ? t('meta.apiTitle') : t('meta.homeTitle');
-  }, [inApi, inProjects, t]);
+    if (inApi) document.title = t('meta.apiTitle');
+    else if (inSettings) document.title = t('meta.settingsTitle');
+    else document.title = t('meta.homeTitle');
+  }, [inApi, inProjects, inSettings, t]);
 
   useEffect(() => {
     const handleKeyDown = (event) => {
@@ -117,7 +120,7 @@ export default function Shell({ user, bootstrap, onLogout, onAuthLost, children 
         <div className="sidebar-scroll">
           <div className="side-label">
             <span>{t('shell.control')}</span>
-            <span>01—02</span>
+            <span>01—03</span>
           </div>
           <nav className="side-nav" aria-label={t('shell.sectionsAria')}>
             <Link to="/" className={`nav-item ${inProjects ? 'is-active' : ''}`} aria-current={inProjects ? 'page' : undefined}>
@@ -129,6 +132,11 @@ export default function Shell({ user, bootstrap, onLogout, onAuthLost, children 
               <span className="nav-idx">02</span>
               <span className="nav-label">{t('shell.apiAgents')}</span>
               <span className="nav-count">{pad2(bootstrap.stats.activeKeys)}</span>
+            </Link>
+            <Link to="/settings" className={`nav-item ${inSettings ? 'is-active' : ''}`} aria-current={inSettings ? 'page' : undefined}>
+              <span className="nav-idx">03</span>
+              <span className="nav-label">{t('shell.settings')}</span>
+              <span className="nav-count nav-count-icon" aria-hidden="true"><ShieldCheck size={14} /></span>
             </Link>
           </nav>
 

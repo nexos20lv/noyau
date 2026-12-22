@@ -15,17 +15,18 @@ const INDEX_DEFS = [
   { index: '04', titleKey: 'login.index4Title', textKey: 'login.index4Text', arrow: '↘' },
 ];
 
-export default function LoginScreen({ config, notice, onAuthenticated }) {
+export default function LoginScreen({ config, notice, onAuthenticated, twoFactorPending = false, onTwoFactorChange }) {
   const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [code, setCode] = useState('');
   const googleEnabled = Boolean(config?.googleEnabled);
   const devEnabled = Boolean(config?.devLoginEnabled && config?.devLoginEmail);
   const noticeText = notice && NOTICE_CODES.includes(notice) ? t(`login.notice.${notice}`) : '';
 
   useEffect(() => {
     setError('');
-  }, [notice, t]);
+  }, [notice, t, twoFactorPending]);
 
   useEffect(() => {
     document.title = t('meta.loginTitle');
@@ -35,12 +36,45 @@ export default function LoginScreen({ config, notice, onAuthenticated }) {
     setBusy(true);
     setError('');
     try {
-      await api('/api/auth/dev', { method: 'POST', body: { email: config.devLoginEmail } });
+      const result = await api('/api/auth/dev', { method: 'POST', body: { email: config.devLoginEmail } });
+      if (result?.twoFactorRequired) {
+        onTwoFactorChange?.(true);
+        setBusy(false);
+        return;
+      }
       await onAuthenticated();
     } catch (loginError) {
       setError(describeError(loginError));
       setBusy(false);
     }
+  };
+
+  const handleVerify = async (event) => {
+    event.preventDefault();
+    setError('');
+    if (!code.trim()) {
+      setError(t('login.twofaRequired'));
+      return;
+    }
+    setBusy(true);
+    try {
+      await api('/api/auth/2fa/verify', { method: 'POST', body: { code: code.trim() } });
+      await onAuthenticated();
+    } catch (verifyError) {
+      setError(describeError(verifyError));
+      setBusy(false);
+    }
+  };
+
+  const handleCancelTwoFactor = async () => {
+    try {
+      await api('/api/auth/2fa/cancel', { method: 'POST' });
+    } catch {
+      // Ignore: the challenge cookie expires on its own.
+    }
+    setCode('');
+    setError('');
+    onTwoFactorChange?.(false);
   };
 
   return (
@@ -101,41 +135,79 @@ export default function LoginScreen({ config, notice, onAuthenticated }) {
         </div>
 
         <div className="login-box">
-          <span className="eyebrow">{t('login.eyebrow')}</span>
-          <h2>
-            {t('login.heading1')}
-            <br />
-            {t('login.heading2')}
-          </h2>
-          <p className="login-copy">
-            {t('login.copy')}
-          </p>
-
-          <FormError message={error || noticeText} />
-
-          {googleEnabled ? (
-            <a className="btn btn-primary btn-lg login-google" href="/api/auth/google">
-              <span>{t('login.google')}</span>
-              <ArrowUpRight size={20} aria-hidden="true" />
-            </a>
-          ) : (
-            <button type="button" className="btn btn-primary btn-lg login-google" disabled>
-              <span>{t('login.googleUnconfigured')}</span>
-            </button>
-          )}
-          <p className="login-hint">{t('login.hint')}</p>
-
-          {devEnabled && (
-            <div className="login-dev">
-              <div className="login-dev-head">
-                <span>{t('login.devHead1')}</span>
-                <span>{t('login.devHead2')}</span>
-              </div>
-              <button type="button" className="btn btn-ghost login-dev-btn" onClick={handleDevLogin} disabled={busy}>
-                <span>{busy ? t('login.devBusy') : t('login.devButton')}</span>
-                <span className="login-dev-email">{config.devLoginEmail}</span>
+          {twoFactorPending ? (
+            <form className="login-2fa" onSubmit={handleVerify} noValidate>
+              <span className="eyebrow">{t('login.twofaEyebrow')}</span>
+              <h2>
+                {t('login.twofaHeading1')}
+                <br />
+                {t('login.twofaHeading2')}
+              </h2>
+              <p className="login-copy">{t('login.twofaCopy')}</p>
+              <FormError message={error} />
+              <label className="field">
+                <span className="field-label">{t('login.twofaCodeLabel')}</span>
+                <input
+                  type="text"
+                  value={code}
+                  onChange={(event) => setCode(event.target.value)}
+                  placeholder={t('login.twofaPlaceholder')}
+                  autoComplete="one-time-code"
+                  inputMode="text"
+                  className="code-input login-2fa-input"
+                  maxLength={32}
+                  autoFocus
+                  disabled={busy}
+                />
+                <span className="field-hint">{t('login.twofaHint')}</span>
+              </label>
+              <button type="submit" className="btn btn-primary btn-lg login-google" disabled={busy}>
+                <span>{busy ? t('login.twofaBusy') : t('login.twofaVerify')}</span>
+                <ArrowUpRight size={20} aria-hidden="true" />
               </button>
-            </div>
+              <button type="button" className="text-btn login-2fa-cancel" onClick={handleCancelTwoFactor} disabled={busy}>
+                {t('login.twofaCancel')}
+              </button>
+            </form>
+          ) : (
+            <>
+              <span className="eyebrow">{t('login.eyebrow')}</span>
+              <h2>
+                {t('login.heading1')}
+                <br />
+                {t('login.heading2')}
+              </h2>
+              <p className="login-copy">
+                {t('login.copy')}
+              </p>
+
+              <FormError message={error || noticeText} />
+
+              {googleEnabled ? (
+                <a className="btn btn-primary btn-lg login-google" href="/api/auth/google">
+                  <span>{t('login.google')}</span>
+                  <ArrowUpRight size={20} aria-hidden="true" />
+                </a>
+              ) : (
+                <button type="button" className="btn btn-primary btn-lg login-google" disabled>
+                  <span>{t('login.googleUnconfigured')}</span>
+                </button>
+              )}
+              <p className="login-hint">{t('login.hint')}</p>
+
+              {devEnabled && (
+                <div className="login-dev">
+                  <div className="login-dev-head">
+                    <span>{t('login.devHead1')}</span>
+                    <span>{t('login.devHead2')}</span>
+                  </div>
+                  <button type="button" className="btn btn-ghost login-dev-btn" onClick={handleDevLogin} disabled={busy}>
+                    <span>{busy ? t('login.devBusy') : t('login.devButton')}</span>
+                    <span className="login-dev-email">{config.devLoginEmail}</span>
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
 

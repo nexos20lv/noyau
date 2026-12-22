@@ -95,6 +95,7 @@ Tableau de bord développeur personnel : plusieurs projets, un tableau de tâche
 | CLI & MCP | **Node.js natif** (fetch, readline, http/https) | Aucune dépendance supplémentaire ; JSON-RPC 2.0 MCP sur stdio et en HTTP distant (`POST /api/mcp`), mêmes clés, scopes et rate limit que l'API REST. |
 | Rappels & webhooks | Planificateur `setInterval` + client SMTP natif (`node:net`/`node:tls`) | Résumé quotidien sans dépendance : e-mail, ntfy, Discord ou webhook signé, avec déduplication en base. |
 | Dépôts & partages | API GitHub/GitLab + HMAC-SHA256 | Lecture des issues/PR/MR, création de tâche, webhooks signés ; liens de partage en lecture seule expirables et révocables (jeton haché en base). |
+| Sécurité & intégrations | TOTP RFC 6238 + sessions SQLite + webhooks sortants signés | 2FA sans dépendance, codes de secours hachés, révocation des sessions à distance, notifications n8n/Zapier/Discord et statistiques agrégées. |
 | Tests | **node:test** natif | Aucun framework de test à installer ; les tests lancent de vrais processus serveur sur des ports libres et des bases temporaires. |
 
 Pas d'ORM, pas de bundler serveur, pas de TypeScript côté serveur : le code reste lisible et direct (`server/`, `src/`).
@@ -110,14 +111,14 @@ Pas d'ORM, pas de bundler serveur, pas de TypeScript côté serveur : le code re
 │   ├── app.js                # Montage Express, Helmet/CSP, statique, fallback SPA, erreurs
 │   ├── config.js             # Lecture et normalisation des variables d'environnement
 │   ├── db.js                 # SQLite (WAL, synchronous=FULL, FK), schéma, fermeture/checkpoint
-│   ├── auth.js               # Sessions, CSRF, state/nonce OAuth, hachage des jetons
+│   ├── auth.js               # Sessions (IP/agent), CSRF, state/nonce OAuth, défis 2FA, hachage des jetons
 │   ├── middleware.js         # requireSession, requireCsrf, requireApiAuth, scopes, CORS, audit, rate limit
-│   ├── schemas.js            # Schémas Zod (projets, tâches + dueDate, notes, clés, sync, import)
+│   ├── schemas.js            # Schémas Zod (projets, tâches + dueDate, notes, clés, sync, import, 2FA, webhooks)
 │   ├── validate.js           # Assistance de validation et d'erreurs
 │   ├── errors.js             # AppError et enveloppe d'erreur JSON
 │   ├── routes/
-│   │   ├── auth.js           # /api/auth : Google OAuth, session, config, dev local
-│   │   ├── app.js            # /api/app : API interne de l'UI (session + CSRF), SSE, export/import, activité, dépôt, partages, rappels
+│   │   ├── auth.js           # /api/auth : Google OAuth, session, 2FA (défi + vérification), config, dev local
+│   │   ├── app.js            # /api/app : API interne de l'UI (session + CSRF), SSE, export/import, activité, dépôt, partages, rappels, sécurité, sessions, webhooks, stats
 │   │   ├── v1.js             # /api/v1 : API REST des agents (Bearer + scopes)
 │   │   ├── mcp.js            # /api/mcp : MCP distant JSON-RPC 2.0 en HTTP (Bearer + scopes)
 │   │   ├── share.js          # /api/share/:token : lecture publique en lecture seule
@@ -137,6 +138,10 @@ Pas d'ORM, pas de bundler serveur, pas de TypeScript côté serveur : le code re
 │       ├── shares.js         # Liens signés HMAC, hachés, expirables et révocables
 │       ├── repos.js          # GitHub/GitLab : issues, PR/MR, création de tâche, activité webhook
 │       ├── reminders.js      # Résumé quotidien : SMTP natif, ntfy, Discord, webhook, planificateur
+│       ├── security.js       # 2FA TOTP (RFC 6238), codes de secours hachés, anti-rejeu
+│       ├── sessions.js       # Liste et révocation des sessions actives
+│       ├── outboundWebhooks.js # Webhooks sortants signés (JSON/Discord), livraisons, statistiques d'échec
+│       ├── stats.js          # Agrégats SQL (tâches par jour, projets, priorités, retards)
 │       └── mcp.js            # Client en mémoire des services pour MCP HTTP (mêmes scopes que v1)
 ├── bin/noyau.js              # Point d'entrée exécutable de la CLI « noyau »
 ├── cli/
@@ -149,8 +154,8 @@ Pas d'ORM, pas de bundler serveur, pas de TypeScript côté serveur : le code re
 │   ├── main.jsx / App.jsx    # Amorçage, auth, routes SPA, EventSource SSE
 │   ├── styles.css            # Design system complet (tokens, grille, responsive)
 │   ├── lib/                  # api.js (fetch + CSRF, export blob), format.js (libellés, dates, échéances)
-│   ├── components/           # Shell, TaskBoard, NotesPanel, RepoPanel, ShareModal, ReminderModal, modales…
-│   └── pages/                # Overview (Aujourd’hui, rappels, export/import), Workspace (4 onglets), ApiAccess, SharedView
+│   ├── components/           # Shell, TaskBoard, NotesPanel, RepoPanel, ShareModal, ReminderModal, StatsPanel, modales…
+│   └── pages/                # Overview (Aujourd’hui, statistiques, rappels, export/import), Workspace (4 onglets), ApiAccess, Settings (2FA, sessions, webhooks), SharedView
 ├── public/favicon.svg
 ├── docs/screenshots/         # Captures utilisées par ce README
 ├── .github/workflows/
@@ -164,6 +169,7 @@ Pas d'ORM, pas de bundler serveur, pas de TypeScript côté serveur : le code re
 ├── tests/features.test.js    # Échéances, agenda, activité/annulation, export/import, SSE
 ├── tests/cli.test.js         # CLI « noyau » et serveur MCP stdio
 ├── tests/advanced.test.js    # MCP HTTP, partages, GitHub/GitLab, rappels (faux SMTP et canaux HTTP)
+├── tests/security-webhooks.test.js # 2FA TOTP, codes de secours, sessions, webhooks sortants, statistiques
 ├── tests/helpers.js          # Serveur de test isolé, appels HTTP, connexion locale
 ├── data/                     # Généré : noyau.sqlite (+ -wal/-shm). Ignoré par git.
 ├── dist/                     # Généré par npm run build. Ignoré par git.
@@ -316,7 +322,7 @@ Fonctionnement implémenté dans `server/routes/auth.js` :
 | Préfixe | Public ? | Authentification | Usage |
 | --- | --- | --- | --- |
 | `/healthz` | oui | aucune | Sonde de disponibilité. |
-| `/api/auth/*` | oui (limité) | flow OAuth, cookie de session ou entrée locale (hors prod) | Connexion, session, déconnexion. |
+| `/api/auth/*` | oui (limité) | flow OAuth, cookie de session, défi 2FA ou entrée locale (hors prod) | Connexion, session, 2FA, déconnexion. |
 | `/api/app/*` | non | **cookie de session UI + en-tête `X-CSRF-Token`** sur `POST`/`PATCH`/`DELETE` | API interne de l'interface. |
 | `/api/v1/*` | non | **`Authorization: Bearer <clé>`** uniquement | API REST des agents IA. |
 | `/api` (inconnu) | non | — | 404 JSON. |
@@ -355,11 +361,19 @@ Fonctionnement implémenté dans `server/routes/auth.js` :
 - Jeton CSRF aléatoire de 256 bits exposé uniquement par `GET /api/auth/me` et à recopier dans `X-CSRF-Token` pour `POST`/`PATCH`/`DELETE` sur `/api/app/*` et `POST /api/auth/logout`.
 - L'interface envoie automatiquement ce jeton (`src/lib/api.js`).
 
+### Vérification en deux étapes et sessions
+
+- **2FA TOTP optionnelle par adresse autorisée** : `POST /api/app/security/2fa/setup` génère un secret Base32 de 160 bits et une URI `otpauth://` ; `POST /api/app/security/2fa/enable` valide un code à 6 chiffres (SHA-1, période 30 s, fenêtre ±1 pas, anti-rejeu par pas de temps). Huit codes de secours à usage unique sont générés et stockés **hachés SHA-256** ; ils peuvent être régénérés ou utilisés pour se connecter/désactiver.
+- **Connexion en deux temps** : quand la 2FA est active, Google OAuth et l'entrée locale créent un défi de 5 minutes (`login_challenges`, jeton haché, cookie `HttpOnly` limité à `/api/auth`) puis redirigent vers l'écran de code. Aucune session n'est émise avant `POST /api/auth/2fa/verify` ; les tentatives sont limitées à 12 par IP et par tranche de 10 minutes. Les endpoints sensibles `enable`, `disable` et `backup-codes` sont limités à 12 tentatives par compte et par tranche de 10 minutes.
+- **Sessions actives** : chaque session enregistre IP et user-agent ; `GET /api/app/sessions` les liste pour l'utilisateur courant, `DELETE /api/app/sessions/:id` révoque une autre session immédiatement (refus `409 session_current` pour la session courante), `POST /api/app/sessions/revoke-others` déconnecte tous les autres appareils.
+- **Webhooks sortants** : configuration réservée à l'administrateur connecté, URL `http(s)` uniquement, sans identifiants intégrés, 20 webhooks maximum. Le secret de signature n'est jamais relu ; les redirections ne sont pas suivies, chaque livraison a un délai de 5 s et aucun nouvel essai automatique n'est fait. Comme les URL peuvent viser un service interne (n8n local), ne partagez pas de session administrateur avec un tiers non fiable.
+
 ### Limites connues (assumées)
 
 - **Un seul processus** par base : le rate limit, les états OAuth et le compteur d'audit sont en mémoire. Ne lancez pas plusieurs instances sur le même `DATA_DIR` et ne comptez pas sur le rate limit pour être partagé entre redémarrages.
 - Le rate limit est une protection de base contre les boucles d'agents et les abus simples, pas un pare-feu anti-DDoS (utilisez le reverse proxy pour cela).
 - Les sauvegardes cohérentes se font serveur arrêté ou via la fonctionnalité de backup Pterodactyl (voir section 9).
+- La base SQLite contient le secret TOTP et les URL/secrètes de webhooks sortants : protégez `DATA_DIR` et les sauvegardes comme des données sensibles (les codes de secours et les jetons de session/défi sont, eux, hachés).
 
 ---
 
@@ -367,9 +381,10 @@ Fonctionnement implémenté dans `server/routes/auth.js` :
 
 | Route UI | Contenu |
 | --- | --- |
-| `/` | Vue d'ensemble : compteurs (à faire, en cours, terminées, clés actives), section **Aujourd’hui** (tâches ouvertes en retard ou à échéance du jour, cliquables) avec bouton **Rappels** (état du planificateur, canaux, envoi manuel, historique), projets actifs/archivés, activité API récente, création de projet, boutons **Exporter** / **Importer** JSON. |
+| `/` | Vue d'ensemble : compteurs (à faire, en cours, terminées, clés actives), section **Aujourd’hui** (tâches ouvertes en retard ou à échéance du jour, cliquables) avec bouton **Rappels** (état du planificateur, canaux, envoi manuel, historique), panneau **Statistiques** (période 7/30/90 jours, tâches créées/terminées par jour, taux d’achèvement, retards, priorités, progression par projet), projets actifs/archivés, activité API récente, création de projet, boutons **Exporter** / **Importer** JSON. |
 | `/projects/:id` | Fiche projet : modifier, **Partager** (lien lecture seule), archiver/restaurer, repères (port, URL locale, dépôt, stack, avancement), onglet **Tableau des tâches** (`TODO`, `IN_PROGRESS`, `DONE`, priorités P1/P2/P3, échéance `AAAA-MM-JJ`, glisser-déposer ou flèches, édition/suppression), onglet **Infos & notes** (types Contexte, Commande, Lien, Port, Note ; Markdown assaini ; copie en un clic ; filtres ; partage par note), onglet **Dépôt** (issues et pull/merge requests ouvertes GitHub/GitLab, création de tâche depuis une issue, URL de webhook) et onglet **Activité** (historique du projet, acteur « Vous », clé agent, GitHub ou GitLab, résumé, bouton **Annuler** avec confirmation). |
 | `/api-access` | Clés API (création, secret affiché une seule fois, scopes, expiration, révocation), référence des endpoints (dont activité et `dueDate`), exemples `curl` (lister, créer, déplacer, sync), consigne système prête à copier pour une IA, panneaux **Serveur MCP & CLI** (stdio) et **Serveur MCP en HTTP** (endpoint, configuration client, exemple `curl`), journal d'audit. |
+| `/settings` | **Sécurité & webhooks** : activation/désactivation de la 2FA TOTP (secret Base32, URI `otpauth://`, codes de secours affichés une seule fois, régénération), liste des **sessions actives** (appareil, IP, dates, session courante, révocation individuelle ou des autres appareils), gestion des **webhooks sortants** (création, modification, pause, test, suppression, format JSON ou Discord, événements, secret de signature, dernier statut d’envoi). |
 | `/share/:token` | Page publique hors session : tableau ou note en lecture seule, avec langue, expiration et mention « Partagé depuis NOYAU » ; aucune donnée interne (notes du tableau, URL locale, port, activité). |
 
 - **Mise à jour en direct** : l'UI écoute `GET /api/app/events` (SSE). Toute mutation 2xx sur `/api/app` ou `/api/v1` déclenche un rechargement silencieux de la vue d'ensemble, du projet ouvert et de l'onglet Activité, sans recharger la page. `EventSource` se reconnecte automatiquement.
@@ -380,6 +395,9 @@ Fonctionnement implémenté dans `server/routes/auth.js` :
 - **Partage** : le bouton **Partager** d'un projet ou d'une note crée un lien signé (HMAC-SHA256) valable de 1 à 90 jours. Le jeton en clair n'est affiché qu'à la création ; seul son hachage est stocké. Les liens actifs sont listés et révocables dans la modale, puis refusés (`404`) après révocation ou altération, et `410 share_expired` après expiration.
 - **Dépôt** : l'onglet **Dépôt** lit les issues et PR/MR ouvertes via l'API GitHub ou GitLab (jeton facultatif). Le bouton **Créer une tâche** d'une issue ajoute une tâche au projet avec le lien et le corps de l'issue, sans doublon pour une même issue ouverte. Les webhooks GitHub/GitLab ajoutent une activité non annulable à l'ouverture ou à la fusion d'une PR/MR.
 - **Rappels** : la modale **Rappels** affiche l'état du planificateur, les canaux configurés, un bouton **Envoyer maintenant** et les derniers envois. Le résumé quotidien contient les tâches ouvertes en retard ou du jour avec un lien direct vers chaque tâche.
+- **Connexion 2FA** : si la vérification en deux étapes est activée pour l’adresse, Google OAuth et l’entrée locale mènent à un écran de code (TOTP à 6 chiffres ou code de secours `XXXX-XXXX`). La session n’est créée qu’après validation.
+- **Statistiques** : le panneau de la vue d’ensemble interroge `GET /api/app/stats?days=7|30|90` et se met à jour en direct (SSE). Les jours sont regroupés en UTC ; les échéances et l’agenda utilisent la date locale du navigateur.
+- **Webhooks sortants** : la page **Sécurité & webhooks** configure jusqu’à 20 destinations (n8n, Zapier, Discord, service interne). Les livraisons sont asynchrones et ne bloquent jamais les mutations ; chaque webhook affiche son dernier statut HTTP et son nombre d’échecs consécutifs.
 - UI responsive : barre latérale en tiroir sur mobile, tableaux de clés et d'audit empilés en cartes, prise en charge de `prefers-reduced-motion`.
 
 ---
@@ -612,6 +630,23 @@ Réponse :
 | `GET` | `/api/app/projects/:id/shares` | Session + CSRF | Liste les liens du projet (y compris par note), sans jeton. |
 | `DELETE` | `/api/app/shares/:id` | Session + CSRF | Révoque immédiatement un lien. |
 | `GET` | `/api/share/:token` | publique (rate limit) | Lecture seule du tableau ou de la note ; `404` si invalide/révoqué, `410 share_expired` si expiré ; en-têtes `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`. |
+| `GET` | `/api/auth/2fa/status` | cookie de défi 2FA | Indique si un défi de connexion 2FA est en cours (`pending`). |
+| `POST` | `/api/auth/2fa/verify` | cookie de défi 2FA + rate limit | Valide un code TOTP ou un code de secours puis crée la session (`{ "code": "123456" }`). |
+| `POST` | `/api/auth/2fa/cancel` | cookie de défi 2FA | Annule le défi de connexion en cours. |
+| `GET` | `/api/app/security` | Session + CSRF | État 2FA (activée, date, codes de secours restants) et sessions actives de l’utilisateur. |
+| `POST` | `/api/app/security/2fa/setup` | Session + CSRF | Prépare un secret TOTP et renvoie `secret` + `otpauthUrl` (aucune activation avant validation). |
+| `POST` | `/api/app/security/2fa/enable` | Session + CSRF | Active la 2FA après vérification d’un code (`{ "code": "123456" }`) ; renvoie les 8 codes de secours en clair une seule fois. |
+| `POST` | `/api/app/security/2fa/disable` | Session + CSRF | Désactive la 2FA avec un code TOTP ou un code de secours ; invalide les codes restants. |
+| `POST` | `/api/app/security/2fa/backup-codes` | Session + CSRF | Régénère 8 codes de secours après vérification d’un code TOTP (les anciens sont invalidés). |
+| `GET` | `/api/app/sessions` | Session + CSRF | Liste les sessions actives de l’utilisateur (appareil, IP, dates, session courante). |
+| `DELETE` | `/api/app/sessions/:id` | Session + CSRF | Révoque une autre session immédiatement (`409 session_current` pour la session courante). |
+| `POST` | `/api/app/sessions/revoke-others` | Session + CSRF | Révoque toutes les sessions de l’utilisateur sauf la session courante. |
+| `GET` | `/api/app/webhooks` | Session + CSRF | Liste les webhooks sortants (sans secret, avec `hasSecret`, dernier statut et échecs). |
+| `POST` | `/api/app/webhooks` | Session + CSRF | Crée un webhook : `{ "name", "url", "secret"?, "events": ["task.status_changed"|"task.created"|"task.deleted"], "format": "json"|"discord", "active" }`. |
+| `PATCH` | `/api/app/webhooks/:id` | Session + CSRF | Modifie, active ou met en pause un webhook ; `secret: ""` supprime le secret. |
+| `DELETE` | `/api/app/webhooks/:id` | Session + CSRF | Supprime un webhook et son historique de livraisons. |
+| `POST` | `/api/app/webhooks/:id/test` | Session + CSRF | Envoie immédiatement un événement `webhook.test` et renvoie le statut HTTP obtenu. |
+| `GET` | `/api/app/stats?days=7|30|90` | Session + CSRF | Statistiques agrégées : totaux, tâches créées/terminées par jour (UTC), priorités ouvertes, progression par projet, retards. |
 
 ### Codes HTTP et d'erreur
 
@@ -643,7 +678,7 @@ npm test
 
 La CI GitHub Actions (`.github/workflows/ci.yml`) rejoue `npm ci`, `npm run build` et `npm test` sur Node.js 22 à chaque push et pull request. Le workflow Docker (`.github/workflows/docker.yml`) construit l'image, exécute un smoke test du conteneur (santé, UI, connexion locale, volume `/data`, utilisateur non root) puis publie l'image sur GHCR (section 10).
 
-Les quatre suites (`tests/api.test.js`, `tests/features.test.js`, `tests/cli.test.js`, `tests/advanced.test.js`) utilisent `tests/helpers.js` : le serveur est lancé dans des processus enfants isolés (ports libres, `DATA_DIR` temporaire supprimé ensuite). Elles vérifient notamment :
+Les cinq suites (`tests/api.test.js`, `tests/features.test.js`, `tests/cli.test.js`, `tests/advanced.test.js`, `tests/security-webhooks.test.js`) utilisent `tests/helpers.js` : le serveur est lancé dans des processus enfants isolés (ports libres, `DATA_DIR` temporaire supprimé ensuite). Elles vérifient notamment :
 
 - santé, allowlist, session/CSRF, refus sans cookie, mode production (entrée locale désactivée en 404), cookies `Secure`, HSTS ;
 - CRUD projets/tâches/notes via l'API UI, positions et `completedAt`, validation stricte, recherche ;
@@ -661,7 +696,10 @@ Les quatre suites (`tests/api.test.js`, `tests/features.test.js`, `tests/cli.tes
 - MCP HTTP distant : Bearer, `405` sur GET/DELETE, `202` pour les notifications, 18 outils, scopes lecture/écriture, sync, erreurs JSON-RPC et quota de rate limit partagé avec `/api/v1` ;
 - partages : création tableau/note, accès public sans session, absence de fuite (notes, URL locale, port), altération du jeton, révocation, expiration (`410`) et en-têtes anti-indexation ;
 - GitHub/GitLab simulés : lecture des issues/PR/MR, création de tâche sans doublon, erreurs de dépôt, webhooks signés (GitHub HMAC, GitLab token), déduplication, activité localisée FR/EN non annulable ;
-- rappels : faux serveur SMTP, canaux ntfy, Discord et webhook signé, liens directs vers les tâches, déduplication quotidienne, configuration absente (`400`).
+- rappels : faux serveur SMTP, canaux ntfy, Discord et webhook signé, liens directs vers les tâches, déduplication quotidienne, configuration absente (`400`) ;
+- sécurité : configuration/activation 2FA TOTP, code invalide, codes de secours à usage unique, connexion en deux temps, révocation de session distante et refus de révocation de la session courante, révocation des autres sessions, désactivation, limitation des tentatives sur les endpoints 2FA sensibles ;
+- webhooks sortants : validation (dont refus des URLs link-local et métadonnées cloud), signature HMAC-SHA256, événements `task.created`/`task.status_changed`/`task.deleted` sur création, déplacement et PATCH, format Discord, test manuel, pause, échec HTTP non bloquant, suivi du dernier statut, absence d’événement fantôme sur rollback `/sync` et notification des annulations ;
+- statistiques : agrégats 7/30 jours, séries quotidiennes, priorités, progression par projet, retards, période invalide (`422`).
 
 ### Sauvegarde et restauration
 
@@ -1159,6 +1197,28 @@ Exemple de configuration (Claude Desktop, Cursor ou autre client MCP stdio) :
 - **Rappels** : le planificateur interne vérifie chaque minute ; à partir de `REMINDER_HOUR` dans `REMINDER_TIMEZONE`, il envoie une fois par jour (table `reminder_runs`) le résumé des tâches ouvertes en retard ou du jour, en `REMINDER_LANGUAGE`, avec pour chaque tâche un lien `${APP_URL}/projects/:id?tab=tasks&focus=:taskId`. Canaux activables indépendamment : e-mail (SMTP + `REMINDER_EMAIL_TO`), ntfy, Discord et webhook JSON signé (`X-Noyau-Signature: sha256=...`). Sans tâche à échéance, aucun envoi n'est effectué ; sans canal configuré, `POST /api/app/reminders/run` renvoie `400 reminders_not_configured`.
 - **Dépôts GitHub/GitLab** : le provider et le chemin sont déduits de `repoUrl` (GitHub `owner/repo`, GitLab `groupe[/sous-groupe]/repo`, hôte auto-hébergé via `GITHUB_API_URL` / `GITLAB_URL`). Webhooks : `POST /api/webhooks/github` avec `X-Hub-Signature-256` (secret `GITHUB_WEBHOOK_SECRET`, événements `pull_request` ouverte ou fusionnée) et `POST /api/webhooks/gitlab` avec `X-Gitlab-Token` (secret `GITLAB_WEBHOOK_SECRET`, événements `merge_request` `open`/`merge`). Chaque livraison est dédupliquée (`webhook_deliveries`) et ajoute une activité système « GitHub » ou « GitLab », non annulable, localisée FR/EN.
 - **Partages en lecture seule** : `POST /api/app/shares` crée un jeton `aléatoire.signature HMAC-SHA256` (clé persistée dans `settings`, jeton stocké haché) pour un tableau (`kind: "project"`) ou une note (`kind: "note"`). La page publique `${APP_URL}/share/:token` (route React hors session) appelle `GET /api/share/:token` : rate limit dédié, `Cache-Control: no-store`, `X-Robots-Tag: noindex, nofollow`, DTO minimal (tableau : projet + tâches sans notes, URL locale ni port ; note : note + nom du projet). Un lien révoqué ou altéré renvoie `404`, un lien expiré `410 share_expired`. Le jeton en clair n'est affiché qu'à la création ; la modale permet de révoquer les liens actifs.
+
+### 14.5 Sécurité renforcée, statistiques et webhooks sortants
+
+- **2FA TOTP** : la page `/settings` (ou les endpoints `/api/app/security/2fa/*`) configure la vérification en deux étapes par adresse autorisée. Le serveur implémente RFC 6238 en Node natif (`node:crypto`, HMAC-SHA1, 6 chiffres, pas de 30 s, fenêtre ±1, refus des codes déjà utilisés). L’activation renvoie huit codes de secours `XXXX-XXXX` affichés une seule fois et stockés hachés SHA-256 ; un code de secours consommé est marqué utilisé. La désactivation exige un code TOTP ou un code de secours ; la régénération des codes de secours exige un code TOTP.
+- **Défi de connexion** : avec la 2FA active, OAuth et l’entrée locale créent une ligne `login_challenges` (jeton haché, expiration 5 min) et posent le cookie `noyau_login_challenge` (`HttpOnly`, `Path=/api/auth`). `POST /api/auth/2fa/verify` vérifie le code, supprime le défi et crée seulement alors la session ; `GET /api/auth/2fa/status` permet à la SPA de reprendre l’écran 2FA après rechargement.
+- **Sessions actives** : la table `sessions` conserve l’IP et le user-agent ; `GET /api/app/security` et `GET /api/app/sessions` les exposent pour l’adresse courante. Révoquer une autre session supprime sa ligne immédiatement : son cookie devient invalide au prochain appel (`401`) et son flux SSE ne reçoit plus aucune donnée métier.
+- **Webhooks sortants** : tables `outbound_webhooks` et `outbound_webhook_deliveries`. Événements disponibles : `task.status_changed` (déplacement, glisser-déposer, `PATCH` de statut, y compris via `/sync`), `task.created` et `task.deleted`, annulations d’activité comprises. Les événements sont collectés pendant la transaction et publiés uniquement après le `COMMIT` : un rollback (par exemple un `/sync` refusé) n’envoie rien. Les URLs link-local et d’hôtes de métadonnées cloud (`169.254.0.0/16`, `fe80::/10`, `metadata.google.internal`, etc.) sont refusées à la validation et à la livraison, résolution DNS comprise ; loopback et réseaux privés restent autorisés pour un n8n local. Chaque livraison est envoyée en `POST` asynchrone (délai 5 s, redirections non suivies) avec les en-têtes `X-Noyau-Event`, `X-Noyau-Delivery` et, si un secret est défini, `X-Noyau-Signature-256: sha256=<HMAC-SHA256 du corps brut>`. Format `json` : charge utile brute :
+
+```json
+{
+  "event": "task.status_changed",
+  "at": "2026-12-22T20:00:00.000Z",
+  "project": { "id": 1, "name": "Orbite", "slug": "orbite" },
+  "task": { "id": 12, "projectId": 1, "title": "Relire la PR #42", "status": "DONE", "priority": "HIGH", "dueDate": "2026-12-31", "url": "https://noyau.example.com/projects/1?tab=tasks&focus=12" },
+  "previousStatus": "IN_PROGRESS",
+  "status": "DONE",
+  "actor": { "type": "user", "name": "Alice" }
+}
+```
+
+  Format `discord` : `{ "content": "…", "allowed_mentions": { "parse": [] } }` avec un texte lisible (statuts localisés selon `REMINDER_LANGUAGE`) et le lien vers la tâche. Les livraisons n’ont pas de nouvel essai automatique ; le dernier code HTTP, l’erreur (`HTTP 500`, `timeout`, `network_error`) et le nombre d’échecs consécutifs sont enregistrés et affichés. Le secret n’est jamais renvoyé par l’API ; `PATCH` avec `secret: ""` le supprime. Maximum 20 webhooks.
+- **Statistiques** : `GET /api/app/stats?days=7|30|90` renvoie `totals` (projets, notes, tâches par statut, ouvertes, en retard, échéance du jour, sous 7 jours, créées/terminées sur la période, taux d’achèvement), `tasksByDay` (une entrée par jour UTC avec `created` et `completed`), `priorities` (tâches ouvertes par priorité) et `projects` (total, statuts, retards, taux d’achèvement par projet). Le panneau **Statistiques** de la vue d’ensemble affiche ces données avec un sélecteur 7/30/90 jours et se rafraîchit à chaque mutation SSE. Aucune variable d’environnement supplémentaire n’est nécessaire pour la 2FA, les sessions, les webhooks sortants ou les statistiques.
 
 ---
 
