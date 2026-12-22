@@ -216,6 +216,20 @@ export default function Shell({ user, bootstrap, onLogout, onAuthLost, children 
           </div>
         </header>
 
+        {updateInfo?.available && (
+          <div className="update-banner" role="status">
+            <RefreshCw size={14} aria-hidden="true" />
+            <span>
+              {updateInfo.canApply
+                ? t('update.bannerText', { count: updateInfo.behind })
+                : t('update.bannerDocker', { count: updateInfo.behind })}
+            </span>
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setUpdateOpen(true)}>
+              {t('update.bannerCta')}
+            </button>
+          </div>
+        )}
+
         <main className="main-content">{children}</main>
       </div>
 

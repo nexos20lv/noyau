@@ -677,7 +677,7 @@ Les quatre suites (`tests/api.test.js`, `tests/features.test.js`, `tests/cli.tes
 **Depuis l'interface (installation Git/Pterodactyl)** : cliquez sur l'icône de mise à jour dans la barre du haut (ou ouvrez la fenêtre **Mise à jour de NOYAU**). Elle affiche la version, la branche, le commit courant, les commits distants à récupérer et un journal. Le bouton **Vérifier** lance `git fetch`. Le bouton **Mettre à jour** exécute automatiquement, dans l'ordre : `git fetch`, `git merge --ff-only origin/<branche>`, `npm ci --include=dev`, `npm run build`, puis redémarre le processus. Les données SQLite ne sont pas touchées ; le schéma est migré au démarrage.
 
 - La mise à jour intégrée fonctionne quand l'application tourne depuis un dépôt Git local (par défaut `main`, réglable avec `UPDATE_BRANCH`). Elle refuse de démarrer si des fichiers suivis sont modifiés (commitez ou annulez-les avant).
-- Elle est désactivée dans Docker (pas de `.git` dans l'image) et hors dépôt Git : la fenêtre indique la commande à utiliser.
+- **Image Docker** : la fenêtre vérifie les commits du dépôt GitHub (`UPDATE_REPO`, défaut `nexos20lv/noyau`) par rapport à la révision inscrite dans l'image (`GIT_SHA` passé au build). Elle indique les commits disponibles et un bandeau de rappel apparaît dans l'application, mais la mise à jour s'effectue sur l'hôte avec `docker compose pull && docker compose up -d`, ou automatiquement avec Watchtower. Hors dépôt Git (hors image Docker), la mise à jour intégrée est indisponible.
 - **Mise à jour automatique** : avec `AUTO_UPDATE=true`, NOYAU vérifie le dépôt toutes les `UPDATE_CHECK_HOURS` heures (6 par défaut) et applique la mise à jour dès qu'il y a des commits, si l'arbre est propre.
 - Variables : `AUTO_UPDATE` (défaut `false`), `UPDATE_CHECK_HOURS` (1 à 168, défaut `6`), `UPDATE_BRANCH` (défaut `main`), `UPDATE_ENABLED=false` pour désactiver, `UPDATE_RESTART=false` pour ne pas redémarrer automatiquement après la mise à jour.
 - Le redémarrage relance `node server/index.js` dans le même dossier (un délai de 1,5 s laisse le port se libérer). Sous Docker Compose, `restart: unless-stopped` relance aussi le conteneur si besoin.
@@ -787,13 +787,26 @@ docker run -d --name noyau \
 
 ### 10.3 Mise à jour, sauvegarde et restauration
 
-**Mise à jour Docker** (les données du volume sont conservées, le schéma SQLite est migré au démarrage). La mise à jour intégrée à l'interface n'est pas disponible dans l'image Docker : utilisez ces commandes, ou activez `AUTO_UPDATE=true` uniquement pour les installations Git/Pterodactyl :
+**Mise à jour Docker** (les données du volume sont conservées, le schéma SQLite est migré au démarrage). L'interface détecte les nouveaux commits GitHub et affiche un bandeau de rappel, mais la mise à jour se fait sur l'hôte :
 
 ```bash
 docker compose pull && docker compose up -d
 # ou, pour reconstruire depuis les sources :
 docker compose up -d --build
 ```
+
+**Watchtower** (mise à jour automatique de l'image) : ajoutez ce service à `compose.yaml` sur l'hôte. Il vérifie l'image toutes les heures et recrée uniquement le conteneur `noyau` (les données restent dans le volume `noyau-data`) :
+
+```yaml
+  watchtower:
+    image: containrrr/watchtower
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: --interval 3600 --cleanup noyau
+```
+
+Watchtower tourne avec accès au socket Docker : réservez-le à une machine que vous administrez. Sans Watchtower, `docker compose pull && docker compose up -d` suffit ; l'image officielle est reconstruite avec `GIT_SHA` pour que la fenêtre de mise à jour compare la bonne révision.
 
 **Sauvegarde à froid du volume** (archive écrite sur la machine hôte) :
 

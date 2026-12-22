@@ -30,6 +30,9 @@ const messages = {
     'update.logBuild': 'Construction de l’interface (npm run build)',
     'update.logDone': 'Mise à jour terminée, redémarrage du serveur',
     'update.logFailed': 'Échec de la mise à jour',
+    'update.logDockerCheck': 'Vérification de {repo} sur GitHub (image Docker)',
+    'update.revisionUnknown': 'Révision Docker inconnue : reconstruisez l’image avec GIT_SHA.',
+    'update.compareUnknown': 'Révision de l’image absente du dépôt : impossible de comparer.',
 
     'labels.resource': 'Ressource',
     'labels.project': 'Projet',
@@ -218,6 +221,9 @@ const messages = {
     'update.logBuild': 'Building the interface (npm run build)',
     'update.logDone': 'Update complete, restarting the server',
     'update.logFailed': 'Update failed',
+    'update.logDockerCheck': 'Checking {repo} on GitHub (Docker image)',
+    'update.revisionUnknown': 'Unknown Docker revision: rebuild the image with GIT_SHA.',
+    'update.compareUnknown': 'Image revision not found in the repository: cannot compare.',
 
     'labels.resource': 'Resource',
     'labels.project': 'Project',

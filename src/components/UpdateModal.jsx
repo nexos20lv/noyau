@@ -185,10 +185,16 @@ export default function UpdateModal({ onClose, onAuthLost, initialStatus = null,
                 <span>{status.message || t('update.disabledEnv')}</span>
               </div>
             )}
-            {status.enabled && status.dirty && (
+            {status.canApply && status.dirty && (
               <div className="form-error reminder-warning" role="status">
                 <span className="form-error-mark" aria-hidden="true">!</span>
                 <span>{t('update.dirty')}</span>
+              </div>
+            )}
+            {status.reason === 'docker' && (
+              <div className="update-docker-hint">
+                <p>{t('update.dockerHint')}</p>
+                <pre className="update-logs mono">docker compose pull && docker compose up -d</pre>
               </div>
             )}
 
@@ -219,7 +225,7 @@ export default function UpdateModal({ onClose, onAuthLost, initialStatus = null,
                   <RefreshCw size={14} aria-hidden="true" />
                   <span>{busy && !updating ? t('update.checking') : t('update.check')}</span>
                 </button>
-                {!confirming ? (
+                {status.canApply && (!confirming ? (
                   <button
                     type="button"
                     className="btn btn-primary"
@@ -239,7 +245,7 @@ export default function UpdateModal({ onClose, onAuthLost, initialStatus = null,
                       {t('common.cancel')}
                     </button>
                   </div>
-                )}
+                ))}
               </div>
             )}
 

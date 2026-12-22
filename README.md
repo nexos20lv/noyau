@@ -679,7 +679,7 @@ The four suites (`tests/api.test.js`, `tests/features.test.js`, `tests/cli.test.
 **From the interface (Git/Pterodactyl install)** : click the update icon in the top bar (or open the **NOYAU update** window). It shows the version, branch, current commit, remote commits to pull and a log. **Check** runs `git fetch`. **Update** runs automatically, in order: `git fetch`, `git merge --ff-only origin/<branch>`, `npm ci --include=dev`, `npm run build`, then restarts the process. SQLite data is untouched; the schema is upgraded at startup.
 
 - Built-in update works when the app runs from a local Git repository (default branch `main`, set with `UPDATE_BRANCH`). It refuses to start when tracked files are modified (commit or revert them first).
-- It is disabled in Docker (no `.git` in the image) and outside a Git repository: the window shows the command to use.
+- **Docker image**: the window checks GitHub repository commits (`UPDATE_REPO`, default `nexos20lv/noyau`) against the revision baked into the image (`GIT_SHA` passed at build time). It lists available commits and a reminder banner appears in the app, but the update runs on the host with `docker compose pull && docker compose up -d`, or automatically with Watchtower. Outside a Git repository (and outside the Docker image), the built-in update is unavailable.
 - **Automatic update**: with `AUTO_UPDATE=true`, NOYAU checks the repository every `UPDATE_CHECK_HOURS` hours (default 6) and applies the update when commits exist and the tree is clean.
 - Variables: `AUTO_UPDATE` (default `false`), `UPDATE_CHECK_HOURS` (1 to 168, default `6`), `UPDATE_BRANCH` (default `main`), `UPDATE_ENABLED=false` to disable, `UPDATE_RESTART=false` to skip the automatic restart after updating.
 - Restart launches `node server/index.js` again in the same folder (a 1.5 s delay lets the port free up). With Docker Compose, `restart: unless-stopped` also restarts the container if needed.
@@ -789,13 +789,26 @@ docker run -d --name noyau \
 
 ### 10.3 Update, backup and restore
 
-**Docker update** (volume data is kept, the SQLite schema is migrated at startup). The built-in interface update is not available in the Docker image: use these commands; enable `AUTO_UPDATE=true` only for Git/Pterodactyl installs:
+**Docker update** (volume data is kept, the SQLite schema is migrated at startup). The interface detects new GitHub commits and shows a reminder banner, but the update runs on the host:
 
 ```bash
 docker compose pull && docker compose up -d
 # or, to rebuild from source:
 docker compose up -d --build
 ```
+
+**Watchtower** (automatic image update): add this service to `compose.yaml` on the host. It checks the image every hour and recreates only the `noyau` container (data stays in the `noyau-data` volume):
+
+```yaml
+  watchtower:
+    image: containrrr/watchtower
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    command: --interval 3600 --cleanup noyau
+```
+
+Watchtower runs with access to the Docker socket: keep it on a machine you administer. Without Watchtower, `docker compose pull && docker compose up -d` is enough; the official image is built with `GIT_SHA` so the update window compares the right revision.
 
 **Cold backup of the volume** (archive written on the host machine):
 
