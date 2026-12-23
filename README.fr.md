@@ -40,10 +40,24 @@ Tableau de bord développeur personnel : plusieurs projets, un tableau de tâche
 
 > Documentation destinée à l'exploitation : ce README couvre l'installation locale, Docker, la sécurité, la référence API et la mise en ligne sur Pterodactyl.
 
+### Documentation
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) — structure interne, modèle de données, flux de requêtes.
+- [DESIGN.md](DESIGN.md) — direction artistique, jetons, composants, accessibilité.
+- [SECURITY.md](SECURITY.md) — politique de sécurité, modèle d'accès, durcissement du déploiement.
+- [API.md](API.md) — référence REST `/api/v1`, MCP, 2FA, sessions, webhooks et statistiques.
+- [CLI.md](CLI.md) — commandes `noyau` et serveur MCP.
+- [DEPLOYMENT.md](DEPLOYMENT.md) — runbook de déploiement, sauvegarde, mise à jour et dépannage.
+- [CONTRIBUTING.md](CONTRIBUTING.md) — workflow de développement et publication des versions.
+- [AGENTS.md](AGENTS.md) — guide des agents de code IA.
+- [CHANGELOG.md](CHANGELOG.md) — historique des versions.
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — règles de conduite.
+
 ---
 
 ## Sommaire
 
+- [Documentation](#documentation)
 - [Aperçu](#aperçu)
 - [1. Choix techniques](#1-choix-techniques)
 - [2. Arborescence](#2-arborescence)
@@ -438,6 +452,7 @@ Un scope manquant donne `403 insufficient_scope` avec `details.required` (ou `de
 | `POST` | `/projects` | `projects:write` | Créer un projet. |
 | `GET` | `/projects/:ref` | `projects:read` | Lire un projet (avec compteurs `counts`). |
 | `PATCH` | `/projects/:ref` | `projects:write` | Modifier partiellement ; `status: "ARCHIVED"\|"ACTIVE"` pour archiver/restaurer. |
+| `DELETE` | `/projects/:ref` | `projects:write` | Supprimer définitivement un projet et tout son contenu (tâches, notes, partages, activité). |
 | `GET` | `/projects/:ref/tasks` | `tasks:read` | Liste des tâches. Query : `status=TODO\|IN_PROGRESS\|DONE`. |
 | `POST` | `/projects/:ref/tasks` | `tasks:write` | Créer une tâche (ajoutée en fin de colonne). |
 | `PATCH` | `/projects/:ref/tasks/:id` | `tasks:write` | Modifier titre, détails, priorité, statut et/ou `dueDate`. |

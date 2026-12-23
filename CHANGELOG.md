@@ -1,0 +1,97 @@
+# Changelog
+
+Toutes les modifications notables de NOYAU sont documentées dans ce fichier. Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versionnement suit [Semantic Versioning](https://semver.org/lang/fr/).
+
+## [1.4.0] — 2026-12-22
+
+### Ajouté
+
+- **Vérification en deux étapes (2FA)** : TOTP optionnelle par adresse (RFC 6238, SHA-1, 6 chiffres, pas de 30 s, fenêtre ±1, protection contre le rejeu). Configuration dans `/settings` : `POST /api/app/security/2fa/setup` (secret Base32 de 160 bits et URI `otpauth://`), `enable`, `disable`, `backup-codes` (8 codes de secours à usage unique hachés SHA-256, `XXXX-XXXX`). Connexion en deux temps : défi de 5 min dans `login_challenges` (cookie `noyau_login_challenge` limité à `/api/auth`), routes `/api/auth/2fa/status|verify|cancel`, aucune session avant vérification. Limiteurs : 12 tentatives / 10 min / IP pour la vérification, 12 / 10 min / compte pour la gestion.
+- **Sessions actives** : chaque session enregistre l'adresse IP et le user-agent ; `GET /api/app/sessions` et `GET /api/app/security` listent les sessions, `DELETE /api/app/sessions/:id` en révoque une autre (`409 session_current` pour la session courante), `POST /api/app/sessions/revoke-others` déconnecte les autres appareils.
+- **Webhooks sortants** : jusqu'à 20 webhooks configurables dans `/settings` (`GET`/`POST /api/app/webhooks`, `PATCH`/`DELETE /api/app/webhooks/:id`, `POST /api/app/webhooks/:id/test`). Événements `task.created`, `task.status_changed`, `task.deleted` (une tâche restaurée émet `task.created`), formats `json` et `discord`, signature HMAC-SHA256 optionnelle (`X-Noyau-Signature-256`), en-têtes `X-Noyau-Event` et `X-Noyau-Delivery`, livraison asynchrone après COMMIT, délai 5 s, redirections non suivies, sans nouvelle tentative, suivi du dernier statut et du nombre d'échecs. Garde SSRF : URL `http(s)` sans identifiants, hôtes littéraux link-local et noms de métadonnées cloud refusés à l'enregistrement ; contrôle renouvelé à la livraison, résolution DNS comprise. Loopback et réseaux privés autorisés pour un service interne.
+- **Statistiques** : `GET /api/app/stats?days=7|30|90` (défaut 30, autre valeur `422`) et panneau `StatsPanel` sur la vue d'ensemble : totaux, tâches créées/terminées par jour UTC, priorités, avancement et retards par projet.
+- **Page Réglages** `/settings` : sécurité (2FA, codes de secours), sessions actives, gestion des webhooks sortants, avec entrée dédiée dans la barre latérale. Le design system est documenté dans `DESIGN.md` (jetons, typographie, composants, mise à jour, statistiques, réglages, 2FA, webhooks, anti-patterns).
+- **Mise à jour intégrée** : fenêtre de mise à jour dans l'interface (version, branche, commit courant, commits distants, journal), bouton **Vérifier**, bouton **Mettre à jour** et bannière de rappel dans la barre supérieure.
+  - Mode Git : `git fetch`, refus si l'arbre de travail a des fichiers suivis modifiés, `git merge --ff-only`, `npm ci --include=dev`, `npm run build`, puis redémarrage.
+  - Mode Docker : vérification en lecture seule des commits GitHub par rapport à `NOYAU_REVISION` (SHA gravé dans l'image) ; l'application indique la marche à suivre mais n'applique pas la mise à jour.
+  - Mode archive (installation sans Git ou sans binaire `git`) : téléchargement de l'archive GitHub, extraction protégée contre les traversées de chemin, remplacement des fichiers en conservant `data/`, `node_modules/`, `.git/`, `dist/`, `.env*` et `noyau.sqlite*`, révision enregistrée dans `DATA_DIR/update-revision`.
+  - Mise à jour automatique optionnelle : `AUTO_UPDATE`, `UPDATE_CHECK_HOURS` (1 à 168, défaut 6), `UPDATE_BRANCH`, `UPDATE_REPO`, `UPDATE_ENABLED`, `UPDATE_RESTART`.
+- **Suppression définitive d'un projet** : bouton avec confirmation dans l'interface, route `DELETE /api/v1/projects/:ref` (scope `projects:write`), commande `noyau projects delete <projet>`, outil MCP `noyau_delete_project`. Les tâches, notes, partages et l'activité liés sont supprimés en cascade.
+- **Paquet npm `noyau-cli`** : paquet autonome sans dépendance contenant la CLI et le serveur MCP stdio (`packages/noyau-cli/`), scripts `npm run sync:cli` et `npm run pack:cli`.
+- **Workflow Release** (`.github/workflows/release.yml`) : création automatique du tag `vX.Y.Z`, de la release GitHub avec notes générées et déclenchement du build Docker sur le tag lors d'un changement de version sur `main`.
+- Documentation : variables de mise à jour dans `.env.example`, section mise à jour dans les README et exemples de version 1.4. Guides `ARCHITECTURE.md`, `DESIGN.md`, `SECURITY.md`, `API.md`, `CLI.md`, `DEPLOYMENT.md`, `CONTRIBUTING.md`, `AGENTS.md`, `CHANGELOG.md` et `CODE_OF_CONDUCT.md`, liens depuis les deux README.
+
+### Modifié
+
+- Version portée à `1.4.0` (`package.json`, `package-lock.json`, `packages/noyau-cli/package.json`), libellé d'interface `NOYAU v1.4`.
+- Schéma SQLite porté à `PRAGMA user_version = 4` : tables `user_security`, `two_factor_backup_codes`, `login_challenges`, `outbound_webhooks`, `outbound_webhook_deliveries` et colonnes `sessions.ip`, `sessions.user_agent` (migration automatique au démarrage).
+- `server/db.js` : helper `transaction(fn)` avec `afterCommit()`, utilisé par les services pour différer les webhooks sortants jusqu'au COMMIT ; arrêt propre avec `flushOutboundWebhooks()`.
+- Suite de tests `tests/security-webhooks.test.js` (2FA, sessions, webhooks sortants, statistiques) : cinq suites au total.
+- `Dockerfile` : transmission de `GIT_SHA` en `NOYAU_REVISION` et label OCI `revision` pour la vérification des mises à jour Docker.
+- Le workflow Release déclenche le build Docker sur le tag créé (`workflow_dispatch`).
+
+### Corrigé
+
+- Création du tag annoté par la CI : identité Git du bot configurée avant `git tag` (échec précédent du workflow Release).
+- Nettoyage d'une branche distante homonyme d'un tag lors de la création de release.
+
+## [1.3.0] — 2026-12-21
+
+### Ajouté
+
+- **MCP distant HTTP** : `POST /api/mcp` en JSON-RPC 2.0 sans état, avec les mêmes 17 outils, scopes, validation et quota que `/api/v1` (les limiteurs IP et clé sont partagés). Notifications `202`, `GET`/`DELETE` refusés en `405`, audit des appels.
+- **Rappels d'échéances** : planificateur quotidien (`REMINDERS_ENABLED`, `REMINDER_HOUR`, `REMINDER_TIMEZONE`, `REMINDER_LANGUAGE`) et envoi manuel depuis l'interface ; résumé des tâches ouvertes en retard ou du jour avec lien direct.
+  - Canaux : e-mail (client SMTP natif avec TLS/STARTTLS), ntfy, Discord (mentions désactivées) et webhook JSON signé `X-Noyau-Signature: sha256=…`.
+  - Déduplication par date dans `reminder_runs`, historique dans la modale Rappels.
+- **Intégration dépôts GitHub et GitLab** : onglet Dépôt listant les issues et PR/MR ouvertes, création de tâche depuis une issue sans doublon, jetons optionnels, API auto-hébergées (`GITHUB_API_URL`, `GITLAB_URL`).
+  - Webhooks signés `POST /api/webhooks/github` (`X-Hub-Signature-256`) et `POST /api/webhooks/gitlab` (`X-Gitlab-Token`), dédupliqués par livraison, ajoutant une activité système localisée.
+- **Partages en lecture seule** : liens signés HMAC-SHA256, hachés en base, expirant de 1 à 90 jours et révocables depuis l'interface ; page publique `/share/:token` pour un tableau (sans notes, URL locale ni port) ou une note ; limitation de débit, `noindex`, `no-store`.
+- Documentation complète des nouvelles fonctions dans les README et `.env.example`.
+
+## [1.2.0] — 2026-12-21
+
+### Ajouté
+
+- **Échéances et vue Aujourd'hui** : champ `dueDate` (`AAAA-MM-JJ`) sur les tâches, badges en retard/aujourd'hui, agenda des tâches ouvertes sur la vue d'ensemble, prise en charge dans l'API, `/sync`, l'export/import, la CLI et MCP.
+- **Historique d'activité par projet** : acteur (utilisateur, clé agent ou système), action, résumé localisé et instantanés avant/après ; onglet Activité et annulation en un clic avec détection de conflit (`409 activity_conflict`, `409 activity_already_undone`). Activité en lecture seule via `GET /api/v1/projects/:ref/activity`.
+- **Export / import JSON** : export téléchargeable `noyau-export` version 1 et import atomique strict (5 Mo, 500 projets, 5 000 tâches, 5 000 notes) conservant clés, sessions et audit.
+- **CLI `noyau` et serveur MCP stdio** : commandes `status`, `projects`, `tasks`, `task add|move|done`, `notes`, `note add`, `activity`, `today`, `mcp` ; options `--json`, sortie JSON et codes de sortie stables ; serveur MCP JSON-RPC 2.0 sans dépendance.
+- **Interface bilingue français / anglais** : sélecteur de langue, traductions complètes de l'interface et messages serveur localisés (`Accept-Language`), formats de dates adaptés.
+- Recherche globale (`/`) et navigation vers la tâche ou la note ciblée.
+
+### Modifié
+
+- Schéma SQLite : colonne `due_date` et index `idx_tasks_due`, `PRAGMA user_version = 3` ; migration automatique au démarrage.
+- Le rendu Markdown des notes reste assaini par DOMPurify avec liens `noopener noreferrer`.
+
+## [1.1.0] — 2026-12-21
+
+### Ajouté
+
+- **Image Docker multi-étapes** : build Vite, suppression des dépendances de développement, runtime `node:22-bookworm-slim`, utilisateur non root `node` (uid 1000), volume `/data`, `HEALTHCHECK` sur `/healthz`, arrêt propre sur `SIGTERM`.
+- **Docker Compose** (`compose.yaml`) : image GHCR par défaut (`NOYAU_IMAGE` pour basculer sur Docker Hub), volume nommé `noyau-data`, port publié sur `127.0.0.1` par défaut (`NOYAU_BIND`, `NOYAU_PORT`), `no-new-privileges`, `init`.
+- **Publication multi-architecture** (`linux/amd64`, `linux/arm64`) sur GHCR et Docker Hub avec les tags `latest`, `main`, `sha-…` et tags de release ; test de fumée du conteneur dans le workflow Docker.
+- Documentation Docker, Compose, Watchtower et sauvegarde/restauration du volume.
+
+### Corrigé
+
+- Préservation du `HEALTHCHECK` dans l'image publiée.
+
+## [1.0.0] — 2026-12-21
+
+### Ajouté
+
+- Première version publique de **NOYAU — Dev Console**.
+- Tableau de bord développeur personnel : projets, tableau de tâches en trois colonnes (`TODO`, `IN_PROGRESS`, `DONE`) avec priorités et glisser-déposer, infos et notes typées (`NOTE`, `CONTEXT`, `LINK`, `COMMAND`, `PORT`) avec rendu Markdown assaini et copie en un clic.
+- **Connexion UI** par Google OAuth (PKCE, state/nonce, vérification de l'`id_token`), liste blanche `ALLOWED_EMAILS`, sessions opaques hachées, cookies `HttpOnly`/`SameSite=Lax`/`Secure`, protection CSRF.
+- **Clés API** scopées (`projects`, `tasks`, `notes` en lecture/écriture), hachage scrypt, préfixe public, expiration et révocation immédiates.
+- **API REST `/api/v1`** : projets, tâches, notes, snapshot et lot atomique `/sync`, validation Zod stricte, CORS fermé, limiteurs de débit, journal d'audit, enveloppes d'erreur normalisées.
+- **Interface React 19** servie par Express, mises à jour en direct par SSE, recherche, journal d'audit et page de documentation des clés API avec prompt agent prêt à copier.
+- Base **SQLite** locale en WAL avec `synchronous=FULL`, clés étrangères et schéma `STRICT`.
+- Données de démonstration (`npm run seed`), suite de tests `node:test`, CI GitHub Actions et durcissement HTTP (Helmet, CSP, HSTS conditionnelle, `no-store`).
+
+[1.4.0]: https://github.com/nexos20lv/noyau/releases/tag/v1.4.0
+[1.3.0]: https://github.com/nexos20lv/noyau/compare/v1.2.0...v1.4.0
+[1.2.0]: https://github.com/nexos20lv/noyau/releases/tag/v1.2.0
+[1.1.0]: https://github.com/nexos20lv/noyau/releases/tag/v1.1.0
+[1.0.0]: https://github.com/nexos20lv/noyau/releases/tag/v1.0.0

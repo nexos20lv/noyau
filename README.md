@@ -40,10 +40,24 @@ Personal developer dashboard: several projects, a three-column task board with d
 
 > Operations documentation: this README covers local installation, Docker, security, the API reference and Pterodactyl deployment.
 
+### Documentation
+
+- [ARCHITECTURE.md](ARCHITECTURE.md) — internal structure, data model, request flows.
+- [DESIGN.md](DESIGN.md) — art direction, tokens, components, accessibility.
+- [SECURITY.md](SECURITY.md) — security policy, access model, deployment hardening.
+- [API.md](API.md) — REST `/api/v1`, MCP, 2FA, sessions, webhooks and statistics reference.
+- [CLI.md](CLI.md) — `noyau` commands and MCP server.
+- [DEPLOYMENT.md](DEPLOYMENT.md) — deployment, backup, update and troubleshooting runbook.
+- [CONTRIBUTING.md](CONTRIBUTING.md) — development workflow and releases.
+- [AGENTS.md](AGENTS.md) — guide for AI coding agents.
+- [CHANGELOG.md](CHANGELOG.md) — release history.
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) — community standards.
+
 ---
 
 ## Table of contents
 
+- [Documentation](#documentation)
 - [Overview](#overview)
 - [1. Technical choices](#1-technical-choices)
 - [2. Repository layout](#2-repository-layout)
@@ -440,6 +454,7 @@ A missing scope returns `403 insufficient_scope` with `details.required` (or `de
 | `POST` | `/projects` | `projects:write` | Create a project. |
 | `GET` | `/projects/:ref` | `projects:read` | Read a project (with `counts`). |
 | `PATCH` | `/projects/:ref` | `projects:write` | Partially update; `status: "ARCHIVED"\|"ACTIVE"` to archive/restore. |
+| `DELETE` | `/projects/:ref` | `projects:write` | Permanently delete a project and all its content (tasks, notes, shares, activity). |
 | `GET` | `/projects/:ref/tasks` | `tasks:read` | List tasks. Query: `status=TODO\|IN_PROGRESS\|DONE`. |
 | `POST` | `/projects/:ref/tasks` | `tasks:write` | Create a task (appended at the end of the column). |
 | `PATCH` | `/projects/:ref/tasks/:id` | `tasks:write` | Update title, details, priority, status and/or `dueDate`. |
