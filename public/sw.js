@@ -1,5 +1,5 @@
 /* NOYAU service worker — app shell cache, API always live. */
-const VERSION = 'noyau-v1';
+const VERSION = 'noyau-v2';
 const SHELL_CACHE = `${VERSION}-shell`;
 const ASSET_CACHE = `${VERSION}-assets`;
 const SHELL_FILES = [
@@ -12,12 +12,12 @@ const SHELL_FILES = [
   '/icons/apple-touch-icon.png',
 ];
 
+// Wait for the page to ask before activating, so the user is told when a new version is ready.
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(SHELL_CACHE)
       .then((cache) => cache.addAll(SHELL_FILES.map((url) => new Request(url, { cache: 'reload' }))))
-      .then(() => self.skipWaiting())
-      .catch(() => self.skipWaiting()),
+      .catch(() => undefined),
   );
 });
 

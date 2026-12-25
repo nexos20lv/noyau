@@ -9156,3 +9156,151 @@ a.repo-item-title:hover {
   gap: 8px;
   margin-top: 4px;
 }
+
+/* ==========================================================================
+   Lot 6 — thème clair, raccourcis clavier, bannière de mise à jour PWA
+   ========================================================================== */
+
+html[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f2f1ec;
+  --panel: #fbfaf6;
+  --panel-raised: #ffffff;
+  --line: #d5d2c8;
+  --line-strong: #a9a596;
+  --text: #18181b;
+  --muted: #575761;
+  --muted-2: #7c7c85;
+  --accent: #6a3fc9;
+  --accent-ink: #fbfaf6;
+}
+
+html[data-theme="light"] .modal-backdrop,
+html[data-theme="light"] .search-overlay,
+html[data-theme="light"] .sidebar-backdrop {
+  background: rgba(24, 24, 27, 0.42);
+}
+
+html[data-theme="light"] .field input::placeholder,
+html[data-theme="light"] .field textarea::placeholder {
+  color: var(--muted-2);
+}
+
+html[data-theme="light"] .today-flag.is-overdue,
+html[data-theme="light"] .task-due.is-overdue,
+html[data-theme="light"] .activity-action.is-deleted,
+html[data-theme="light"] .design-save.is-error,
+html[data-theme="light"] .webhook-last-fail,
+html[data-theme="light"] .stats-tile.is-alert strong,
+html[data-theme="light"] .stats-overdue {
+  color: #b42318;
+}
+
+html[data-theme="light"] .webhook-fail-count {
+  border-color: rgba(180, 35, 24, 0.35);
+  color: #b42318;
+}
+
+html[data-theme="light"] .activity-action.is-moved {
+  color: #5b2ea6;
+}
+
+.side-shortcut-btn {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+}
+
+.side-shortcut-btn:hover {
+  color: var(--text);
+}
+
+.shortcuts-lead {
+  margin-bottom: 16px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.shortcut-group + .shortcut-group {
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.shortcut-group h3 {
+  margin-bottom: 8px;
+  color: var(--muted-2);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.shortcut-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 6px 0;
+  border-bottom: 1px dashed var(--line);
+  font-size: 13px;
+}
+
+.shortcut-row:last-child {
+  border-bottom: 0;
+}
+
+.shortcut-keys {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.shortcut-keys kbd {
+  min-width: 24px;
+  padding: 3px 7px;
+  border: 1px solid var(--line-strong);
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1.3;
+  text-align: center;
+}
+
+.shortcut-label {
+  color: var(--text);
+  text-align: right;
+}
+
+.sw-update-banner {
+  position: fixed;
+  right: 16px;
+  bottom: 16px;
+  z-index: 140;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  max-width: calc(100vw - 32px);
+  padding: 12px 14px;
+  border: 1px solid var(--accent);
+  background: var(--panel);
+  color: var(--text);
+  box-shadow: 4px 4px 0 #000;
+  font-size: 13px;
+}
+
+.sw-update-banner-text {
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .sw-update-banner {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+  }
+}

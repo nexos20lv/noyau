@@ -13,6 +13,11 @@
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
     <meta name="description" content="NOYAU — tableau de bord développeur personnel. Projets, tâches, notes, espace design tactile et API pour agents IA." />
     <title>NOYAU — Console de développement</title>
+    <script>
+      try {
+        if (localStorage.getItem('noyau.theme') === 'light') document.documentElement.dataset.theme = 'light';
+      } catch (error) {}
+    </script>
   </head>
   <body>
     <div id="root"></div>

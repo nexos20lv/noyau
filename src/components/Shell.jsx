@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { CalendarDays, LogOut, Menu, PenTool, RefreshCw, Search, ShieldCheck, X } from 'lucide-react';
+import { CalendarDays, Keyboard, LogOut, Menu, Moon, PenTool, RefreshCw, Search, ShieldCheck, Sun, X } from 'lucide-react';
 import { Brand } from './Brand.jsx';
 import InstallButton from './InstallButton.jsx';
 import LanguageSwitch from './LanguageSwitch.jsx';
 import SearchOverlay from './SearchOverlay.jsx';
+import ShortcutsModal from './ShortcutsModal.jsx';
 import UpdateModal from './UpdateModal.jsx';
 import { api, isAuthError } from '../lib/api.js';
 import { initialsFrom, pad2 } from '../lib/format.js';
 import { useI18n } from '../lib/i18n.jsx';
+import { applyTheme, getClientTheme } from '../lib/theme.js';
 
 const clockFormatters = {};
 const DEV_NAMES = new Set(['Développeur local', 'Local developer']);
@@ -47,6 +49,8 @@ export default function Shell({ user, bootstrap, onLogout, onAuthLost, children 
   const navigate = useNavigate();
   const [searchOpen, setSearchOpen] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [theme, setTheme] = useState(getClientTheme);
   const [updateOpen, setUpdateOpen] = useState(false);
   const [updateInfo, setUpdateInfo] = useState(null);
   const closeSearch = useCallback(() => setSearchOpen(false), []);
@@ -63,6 +67,10 @@ export default function Shell({ user, bootstrap, onLogout, onAuthLost, children 
   useEffect(() => {
     setSidebarOpen(false);
   }, [location.pathname, location.search]);
+
+  useEffect(() => {
+    applyTheme(theme);
+  }, [theme]);
 
   useEffect(() => {
     let cancelled = false;
@@ -93,14 +101,16 @@ export default function Shell({ user, bootstrap, onLogout, onAuthLost, children 
 
   useEffect(() => {
     const handleKeyDown = (event) => {
-      if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key !== '/' && event.key !== '?') return;
       const target = event.target;
       const editable = target instanceof HTMLElement
         && (target.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName));
       if (editable) return;
       if (document.querySelector('[aria-modal="true"]')) return;
       event.preventDefault();
-      setSearchOpen(true);
+      if (event.key === '?') setShortcutsOpen(true);
+      else setSearchOpen(true);
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
@@ -195,6 +205,10 @@ export default function Shell({ user, bootstrap, onLogout, onAuthLost, children 
             <span>{t('shell.globalSearch')}</span>
             <kbd>/</kbd>
           </div>
+          <button type="button" className="side-shortcut side-shortcut-btn" onClick={() => setShortcutsOpen(true)}>
+            <span>{t('shortcuts.open')}</span>
+            <kbd>?</kbd>
+          </button>
           <div className="side-user">
             <span className="avatar" aria-hidden="true">{initialsFrom(user.name, user.email)}</span>
             <span className="side-user-text">
@@ -234,6 +248,24 @@ export default function Shell({ user, bootstrap, onLogout, onAuthLost, children 
               <RefreshCw size={16} aria-hidden="true" />
               {updateInfo?.available && <span className="update-dot" aria-hidden="true" />}
             </button>
+            <button
+              type="button"
+              className="icon-btn theme-btn"
+              onClick={() => setTheme((current) => (current === 'light' ? 'dark' : 'light'))}
+              aria-label={t(theme === 'light' ? 'theme.toDark' : 'theme.toLight')}
+              title={t(theme === 'light' ? 'theme.toDark' : 'theme.toLight')}
+            >
+              {theme === 'light' ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" />}
+            </button>
+            <button
+              type="button"
+              className="icon-btn shortcuts-btn"
+              onClick={() => setShortcutsOpen(true)}
+              aria-label={t('shortcuts.open')}
+              title={t('shortcuts.open')}
+            >
+              <Keyboard size={16} aria-hidden="true" />
+            </button>
             <LanguageSwitch />
             <span className="topbar-note"><i aria-hidden="true" /> {t('shell.sqliteWal')}</span>
             <LiveClock />
@@ -264,6 +296,8 @@ export default function Shell({ user, bootstrap, onLogout, onAuthLost, children 
           onAuthLost={onAuthLost}
         />
       )}
+
+      {shortcutsOpen && <ShortcutsModal onClose={() => setShortcutsOpen(false)} />}
 
       {updateOpen && (
         <UpdateModal

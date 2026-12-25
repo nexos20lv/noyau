@@ -11,7 +11,7 @@ Ce fichier s'adresse aux agents IA (Freebuff, Codex, Claude Code, Cursor, etc.) 
 - **Interface** : React 19 + Vite 8 + React Router 7, servie par Express depuis `dist/`.
 - **Validation** : Zod 4, schémas `.strict()` (tout champ inconnu est refusé).
 - **Langues** : interface et messages serveur en français (défaut) et en anglais. Les deux dictionnaires doivent rester alignés.
-- **Tests** : `node:test`, neuf suites dans `tests/`. Pas de framework externe.
+- **Tests** : `node:test`, dix suites dans `tests/`. Pas de framework externe.
 
 ## 2. Commandes utiles
 
