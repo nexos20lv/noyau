@@ -25,6 +25,9 @@ test('NOYAU — aperçu Docker Hub', async (t) => {
     assert.match(full, /nexos20\/noyau:latest/);
     assert.match(full, /\/healthz/);
     assert.match(full, /raw\.githubusercontent\.com\/nexos20lv\/noyau\/main\/docs\/screenshots\/overview\.png/);
+    // Logo affiché en tête de l'aperçu Docker Hub.
+    assert.ok(full.startsWith('<p align="center">\n  <img src="https://raw.githubusercontent.com/nexos20lv/noyau/main/public/icons/icon-512.png"'), 'logo absent du début de DOCKERHUB.md');
+    assert.ok(full.indexOf('icon-512.png') < full.indexOf('# NOYAU — Dev Console'));
   });
 
   await t.test('validation : aperçu vide ou trop grand refusé', () => {

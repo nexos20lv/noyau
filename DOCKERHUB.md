@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="https://raw.githubusercontent.com/nexos20lv/noyau/main/public/icons/icon-512.png" width="96" height="96" alt="NOYAU logo" />
+</p>
+
 # NOYAU — Dev Console
 
 **Your projects, tasks, notes and AI agent API in one self-hosted dashboard.**
