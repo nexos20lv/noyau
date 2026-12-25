@@ -37,6 +37,7 @@ Toutes les modifications notables de NOYAU sont documentées dans ce fichier. Le
 
 ### Corrigé
 
+- **Zones sûres iPad / encoche** : la barre d’état (heure, date, batterie) ne recouvre plus le haut de l’application en mode plein écran. La barre supérieure et le menu latéral (tiroir sur tablette) réservent `env(safe-area-inset-top)` ; l’espace design (`calc(100dvh − barre − zone sûre)` et marge basse pour l’indicateur d’accueil), les écrans de démarrage et de connexion, les modales, la recherche, les notifications et la bannière de mise à jour réservent aussi les zones sûres haut, bas et latérales.
 - **Dialogue de modification du texte (espace design)** : la zone de saisie reprenait la couleur de l’élément (souvent `#0e0e10` pour un texte de bouton), ce qui donnait du texte noir sur fond noir en thème sombre, et du texte clair sur fond clair en thème clair. La zone de saisie utilise désormais la couleur de texte de l’interface ; la couleur et la taille réelles de l’élément ciblé restent affichées avec un carré de prévisualisation (y compris quand le texte fait partie d’un groupe sélectionné). Le fond de colonne en cours de glisser-déposer respecte aussi le thème clair (contraste du texte corrigé).
 
 ## [1.4.0] — 2026-12-22

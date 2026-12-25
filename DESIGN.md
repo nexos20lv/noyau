@@ -402,6 +402,8 @@ Approche desktop-first avec des points de rupture précis. Les grilles passent �
 
 Règles mobiles : les libellés restent lisibles (pas de texte tronqué sans `title` ou `aria-label`), les actions principales restent visibles sans défilement horizontal, les modales deviennent des panneaux presque pleine largeur avec padding réduit.
 
+**Zones sûres** (`viewport-fit=cover`, installation plein écran iPad / encoche) : dans le bloc `@supports (padding: max(0px))` de `src/styles.css`, la topbar et la sidebar réservent `env(safe-area-inset-top)` (la topbar grandit de la même valeur : 64 px + zone, 56 px + zone ≤ 560), la sidebar et l’éditeur design réservent `env(safe-area-inset-bottom)`, et les écrans de démarrage/connexion, modales, recherche, toasts, bannière de mise à jour et présentation design réservent les zones haut, bas et latérales. L’éditeur design calcule sa hauteur sur `100dvh − hauteur de topbar − env(safe-area-inset-top)` pour rester entièrement visible.
+
 ---
 
 ## 14. Checklist pour une nouvelle page ou un nouveau composant
