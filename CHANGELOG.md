@@ -6,6 +6,10 @@ Toutes les modifications notables de NOYAU sont documentées dans ce fichier. Le
 
 ### Ajouté
 
+## [1.5.0] — 2026-12-25
+
+### Ajouté
+
 - **Page Docker Hub** : nouvel aperçu `DOCKERHUB.md` (accueil, démarrage rapide `docker run` et Compose, configuration, détails de l’image, tags, exploitation, sécurité, captures) et `scripts/dockerhub-description.mjs` qui valide les limites Docker Hub (description courte 100 octets, aperçu 25 000 octets) puis met à jour la description et l’aperçu du dépôt `nexos20/noyau` via l’API Docker Hub (`POST /v2/auth/token`, `PATCH /v2/repositories/nexos20/noyau/`). Le job **Publish image** du workflow Docker lance ce script après la publication, avec le secret `DOCKERHUB_TOKEN` déjà présent (ignoré sans jeton). Suite de tests `tests/dockerhub.test.js`. README et README.fr à jour.
 - **Espace design — masquer le menu latéral et les réglages** : un bouton **Menu** (écrans ≥ 1025 px) masque ou réaffiche la barre de navigation de l’application pour laisser toute la largeur au canevas. Le bouton **Réglages** ferme désormais aussi l’inspecteur sur grand écran (et pas seulement sous 1180 px) : la colonne de droite disparaît et la scène s’élargit. Le canevas se recadre après chaque ouverture ou fermeture.
 - **Espace design — blocs modulaires, remplissage et contour** : chaque bloc de la bibliothèque est un **groupe repliable** dans **Calques** (ligne « Groupe · N éléments », chevron, œil et cadenas appliqués à tout le bloc, états sélection complète ou partielle). Les pièces d’un groupe se sélectionnent et se modifient **une par une** : clic sur un enfant dans Calques, **Ctrl/⌘+clic** ou **double-clic** sur le canevas (le double-clic reste l’édition du texte et des notes). Les actions de bas niveau (déplacer, redimensionner, styler, supprimer, aligner, ordre, grouper) n’élargissent plus implicitement la sélection aux groupes ; dupliquer ou copier une seule pièce la détache (`groupId` retiré), dupliquer un bloc entier conserve un nouveau `groupId` partagé, et dégrouper depuis une pièce casse tout le bloc. L’inspecteur affiche un rappel « Pièce du groupe sélectionnée » et un bouton **Sélectionner le groupe**. **Remplissage et contour** : les rectangles, ellipses et planches ont une case **Contour** (décochée = `strokeWidth: 0`), une couleur de contour dédiée et un curseur d’épaisseur descendant à 0 ; le remplissage reste réglable par case et couleur. Un contour d’épaisseur 0 est accepté par l’API et l’import, n’est plus dessiné sur le canevas ni dans le SVG (le remplissage seul reste rendu) ; les traits libres, lignes et flèches d’épaisseur 0 sont masqués. `strokeWidth` est borné à 0–120 côté client et serveur. Raccourcis clavier et textes FR/EN mis à jour.
@@ -33,6 +37,7 @@ Toutes les modifications notables de NOYAU sont documentées dans ce fichier. Le
 
 ### Modifié
 
+- **Publication des versions** : le workflow **Release** vérifie la cohérence des versions (`node scripts/release-notes.mjs --check` : `package.json`, `package-lock.json`, `packages/noyau-cli/package.json`, libellés `NOYAU vX.Y` des traductions, section datée du `CHANGELOG.md`) avant de créer le tag `vX.Y.Z`. La release GitHub est créée avec des notes issues de la section du `CHANGELOG.md` (`scripts/release-notes.mjs`) : résumé des changements, images et tags Docker (`nexos20/noyau`, `ghcr.io/nexos20lv/noyau`), commande de mise à jour et lien de comparaison ; repli sur les notes générées si la section manque. Le workflow ne relance plus `docker.yml` en double : le push du tag `v*` déclenche la publication des images de version.
 - `server/app.js` : CSP `worker-src`/`manifest-src`, en-têtes `no-cache` pour `sw.js` et le manifeste.
 - `DESIGN.md`, `ARCHITECTURE.md`, `API.md`, `README.md`, `README.fr.md` : documentation de l’espace design et de la PWA.
 - **Lot 7** : corps des routes design porté à 4 Mo (`server/routes/app.js`), schémas Zod des éléments design étendus (`server/schemas.js`, clé `validation.designImage`), documentation de l’espace design v2 (`DESIGN.md` section 15, `API.md` section 13, READMEs).
@@ -130,6 +135,7 @@ Toutes les modifications notables de NOYAU sont documentées dans ce fichier. Le
 - Base **SQLite** locale en WAL avec `synchronous=FULL`, clés étrangères et schéma `STRICT`.
 - Données de démonstration (`npm run seed`), suite de tests `node:test`, CI GitHub Actions et durcissement HTTP (Helmet, CSP, HSTS conditionnelle, `no-store`).
 
+[1.5.0]: https://github.com/nexos20lv/noyau/compare/v1.4.0...v1.5.0
 [1.4.0]: https://github.com/nexos20lv/noyau/releases/tag/v1.4.0
 [1.3.0]: https://github.com/nexos20lv/noyau/compare/v1.2.0...v1.4.0
 [1.2.0]: https://github.com/nexos20lv/noyau/releases/tag/v1.2.0

@@ -5,7 +5,7 @@ Ce fichier s'adresse aux agents IA (Freebuff, Codex, Claude Code, Cursor, etc.) 
 ## 1. En bref
 
 - **Produit** : NOYAU, tableau de bord développeur personnel (projets, tâches, notes) avec interface React, API REST v1, serveur MCP, CLI, rappels, partages, intégrations GitHub/GitLab, 2FA TOTP, sessions actives, webhooks sortants signés, statistiques et mise à jour intégrée.
-- **Version** : `1.4.0` (fichier `package.json`).
+- **Version** : `1.5.0` (fichier `package.json`).
 - **Runtime** : Node.js `>= 22.12`, ESM (`"type": "module"`), un seul processus Express 5.
 - **Base** : SQLite local via `better-sqlite3`, fichier `DATA_DIR/noyau.sqlite` (WAL, `synchronous=FULL`, clés étrangères actives).
 - **Interface** : React 19 + Vite 8 + React Router 7, servie par Express depuis `dist/`.

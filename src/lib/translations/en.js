@@ -149,7 +149,7 @@ export default {
     foot1Text: 'Allowlist checked on every request.',
     foot2Label: '02 / AGENTS',
     foot2Text: 'API keys hashed, scoped and revocable.',
-    version: 'NOYAU v1.4',
+    version: 'NOYAU v1.5',
     localeTag: 'EN / EUR',
     notice: {
       denied: 'This Google address is not allowed. Ask the administrator to add your email to ALLOWED_EMAILS.',

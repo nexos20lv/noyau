@@ -231,7 +231,7 @@ Migrations : nouvelles colonnes ajoutées par vérification `PRAGMA table_info` 
 - Cinq suites : `api.test.js` (auth, CRUD, clés, scopes, sync, CORS, audit, SIGTERM), `features.test.js` (échéances, agenda, activité/undo, import/export, SSE), `cli.test.js` (CLI et MCP stdio), `advanced.test.js` (MCP HTTP, partages, GitHub/GitLab, rappels avec faux serveurs SMTP/HTTP), `security-webhooks.test.js` (2FA, sessions, webhooks sortants, statistiques).
 - `ci.yml` : sur push `main` et pull request, `npm ci`, `npm run build`, `npm test` avec Node 22.
 - `docker.yml` : construit l'image (multi-arch), effectue un test de fumée dans un conteneur (santé, UI, connexion locale, volume `/data`, utilisateur non root) et publie sur GHCR et Docker Hub sur `main` et les tags `v*`.
-- `release.yml` : sur push `main`, lit la version de `package.json` ; si le tag n'existe pas, crée le tag annoté `vX.Y.Z`, la release GitHub avec notes générées, et déclenche `docker.yml` sur ce tag.
+- `release.yml` : sur push `main`, lit la version de `package.json` et vérifie sa cohérence (`node scripts/release-notes.mjs --check`) ; si le tag n'existe pas, crée le tag annoté `vX.Y.Z` et la release GitHub dont les notes viennent de la section du `CHANGELOG.md` (`scripts/release-notes.mjs` : changements, images et tags Docker, lien de comparaison), avec repli sur les notes générées. Le push du tag `v*` déclenche `docker.yml`, qui publie aussi l'aperçu Docker Hub (`scripts/dockerhub-description.mjs`).
 
 ## 11. Choix structurants et limites
 

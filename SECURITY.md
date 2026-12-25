@@ -6,8 +6,9 @@ Ce document décrit la politique de sécurité, le modèle d'accès et les limit
 
 | Version | Prise en charge |
 | --- | --- |
+| `1.5.x` | Oui — correctifs de sécurité. |
 | `1.4.x` | Oui — correctifs de sécurité. |
-| `< 1.4` | Non — mettez à jour vers `1.4.0` ou plus récent. |
+| `< 1.4` | Non — mettez à jour vers `1.5.0` ou plus récent. |
 
 La dernière version publiée est visible dans les [releases GitHub](https://github.com/nexos20lv/noyau/releases) et dans `package.json`.
 

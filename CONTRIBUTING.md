@@ -107,11 +107,12 @@ Le dépôt suit le versionnement sémantique (`MAJEUR.MINEUR.CORRECTIF`).
 Sur chaque push vers `main`, le workflow `.github/workflows/release.yml` :
 
 1. lit la version dans `package.json` et construit le tag `vX.Y.Z` ;
-2. vérifie si le tag existe déjà sur le dépôt distant ;
-3. s'il n'existe pas : configure l'identité Git du bot, crée un tag annoté `vX.Y.Z`, le pousse, crée la release GitHub `NOYAU X.Y.Z` avec les notes générées, puis déclenche `docker.yml` sur ce tag (`workflow_dispatch`) ;
-4. supprime au passage une éventuelle branche distante portant le même nom que le tag.
+2. vérifie la cohérence des versions avec `node scripts/release-notes.mjs --check` (`package.json`, `package-lock.json`, `packages/noyau-cli/package.json`, libellé `NOYAU vX.Y` dans les deux traductions, section `## [X.Y.Z]` du `CHANGELOG.md`) ; le workflow s'arrête avec un message clair si un fichier n'est pas à jour ;
+3. vérifie si le tag existe déjà sur le dépôt distant ;
+4. s'il n'existe pas : configure l'identité Git du bot, crée et pousse le tag annoté `vX.Y.Z`, puis crée la release GitHub `NOYAU X.Y.Z` avec des notes Markdown générées par `node scripts/release-notes.mjs` (section du `CHANGELOG.md`, images et tags Docker, commande de mise à jour, lien de comparaison) ; si la section manque, les notes générées par GitHub sont utilisées ;
+5. supprime au passage une éventuelle branche distante portant le même nom que le tag.
 
-Le workflow a besoin des permissions `contents: write` et `actions: write` (déjà déclarées). Le workflow Docker (`docker.yml`) construit l'image multi-architecture, exécute un test de fumée dans un conteneur et publie sur GHCR ainsi que sur Docker Hub (si le secret `DOCKERHUB_TOKEN` est présent).
+Le workflow n'a besoin que de `contents: write`. Le push du tag `v*` déclenche à lui seul le workflow Docker (`docker.yml`), sans relance manuelle : il construit l'image multi-architecture, exécute un test de fumée dans un conteneur, publie sur GHCR et Docker Hub (tags `X.Y.Z`, `X.Y`, `sha-…` ; si le secret `DOCKERHUB_TOKEN` est présent) et met à jour l'aperçu Docker Hub depuis `DOCKERHUB.md`. Un test local des notes : `node scripts/release-notes.mjs`.
 
 Ne modifiez jamais un tag déjà publié : créez une nouvelle version correctif.
 

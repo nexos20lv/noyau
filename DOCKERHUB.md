@@ -150,7 +150,7 @@ The interface detects new GitHub commits and shows a reminder banner, but update
 | `latest` | Latest build from the `main` branch (recommended). |
 | `main` | Same build as `latest`, moving with `main`. |
 | `sha-<short>` | Build tied to one commit, for rollbacks and audits. |
-| `1.4`, `1.4.0` | Release tags, created on `v*` tags. |
+| `1.5`, `1.5.0` | Release tags, created on `v*` tags. |
 
 Every image is also published to GitHub Container Registry as `ghcr.io/nexos20lv/noyau` with the same tags.
 

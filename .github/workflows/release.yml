@@ -7,7 +7,10 @@ on:
 
 permissions:
   contents: write
-  actions: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
 
 jobs:
   release:
@@ -24,6 +27,9 @@ jobs:
         id: version
         run: echo "tag=v$(node -p "require('./package.json').version")" >> "$GITHUB_OUTPUT"
 
+      - name: Check version consistency
+        run: node scripts/release-notes.mjs --check
+
       - name: Check tag on remote
         id: check
         run: |
@@ -38,7 +44,7 @@ jobs:
             git push origin ":refs/heads/$TAG" || true
           fi
 
-      - name: Create tag, release and Docker build
+      - name: Create tag and release
         if: steps.check.outputs.exists == 'false'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -49,5 +55,12 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git tag -a "$TAG" -m "NOYAU ${TAG#v}"
           git push origin "$TAG"
-          gh release create "$TAG" --title "NOYAU ${TAG#v}" --generate-notes
-          gh workflow run docker.yml --ref "$TAG"
+
+          NOTES_FILE="$RUNNER_TEMP/release-notes.md"
+          if node scripts/release-notes.mjs > "$NOTES_FILE" && [ -s "$NOTES_FILE" ]; then
+            gh release create "$TAG" --title "NOYAU ${TAG#v}" --notes-file "$NOTES_FILE"
+          else
+            echo "::warning title=Notes de release générées::CHANGELOG.md n'a pas fourni de section pour ${TAG}."
+            gh release create "$TAG" --title "NOYAU ${TAG#v}" --generate-notes
+          fi
+          # Le push du tag v* déclenche docker.yml (publication des tags de version), sans relance manuelle.
