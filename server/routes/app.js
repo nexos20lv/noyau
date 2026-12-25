@@ -50,6 +50,16 @@ import {
 } from '../services/outboundWebhooks.js';
 import { getStats } from '../services/stats.js';
 import {
+  countDesigns,
+  createDesign,
+  deleteDesign,
+  getDesignById,
+  listDesigns,
+  updateDesign,
+} from '../services/designs.js';
+import {
+  designCreateSchema,
+  designUpdateSchema,
   importSchema,
   keyCreateSchema,
   noteCreateSchema,
@@ -112,6 +122,36 @@ router.post(
     res.json({ data: { imported } });
   },
 );
+
+// Design boards embed a full scene JSON: allow larger bodies than the rest of the UI API.
+const designJson = express.json({ limit: '2mb', strict: true });
+const designWrite = [requireSession, requireCsrf, designJson];
+
+router.get('/designs', requireSession, (req, res) => {
+  const designs = listDesigns();
+  res.json({ data: designs, meta: { count: designs.length } });
+});
+
+router.post('/designs', designWrite, (req, res) => {
+  const data = parseWith(designCreateSchema, req.body ?? {});
+  res.status(201).json({ data: createDesign(data) });
+});
+
+router.get('/designs/:id', requireSession, (req, res) => {
+  const id = parseId(req.params.id, 'labels.design');
+  res.json({ data: getDesignById(id) });
+});
+
+router.patch('/designs/:id', designWrite, (req, res) => {
+  const id = parseId(req.params.id, 'labels.design');
+  const data = parseWith(designUpdateSchema, req.body ?? {});
+  res.json({ data: updateDesign(id, data) });
+});
+
+router.delete('/designs/:id', requireSession, requireCsrf, (req, res) => {
+  const id = parseId(req.params.id, 'labels.design');
+  res.json({ data: deleteDesign(id) });
+});
 
 router.use(requireSession, requireCsrf, express.json({ limit: '64kb', strict: true }));
 
@@ -182,6 +222,7 @@ router.get('/bootstrap', (req, res) => {
         rateLimitMax: config.apiRateLimit.max,
         rateLimitWindowMs: config.apiRateLimit.windowMs,
       },
+      designCount: countDesigns(),
     },
   });
 });

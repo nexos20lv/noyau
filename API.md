@@ -379,6 +379,11 @@ curl -s -X POST "$NOYAU_URL/api/mcp" \
 | `POST` | `/api/auth/2fa/verify` | cookie de défi | `{ "code": "123456" }` ou code de secours → crée la session ; `401 twofa_challenge_invalid` / `twofa_invalid_code` ; 12 tentatives / 10 min / IP. |
 | `POST` | `/api/auth/2fa/cancel` | cookie de défi | Supprime le défi et efface le cookie `noyau_login_challenge`. |
 | `POST` | `/api/app/import` | session + CSRF | Remplacement atomique (limite 5 Mo, max 500/5 000/5 000). |
+| `GET` | `/api/app/designs` | session | Liste les planches de l’espace design (sans la scène, avec vignette et `elementCount`). |
+| `POST` | `/api/app/designs` | session + CSRF | Crée une planche (`title`, `width`, `height`, `background`, `scene`), limite 2 Mo. |
+| `GET` | `/api/app/designs/:id` | session | Planche complète avec `scene.elements` et `thumbnail`. |
+| `PATCH` | `/api/app/designs/:id` | session + CSRF | Met à jour titre, format, fond, scène et vignette (2 Mo max). |
+| `DELETE` | `/api/app/designs/:id` | session + CSRF | Supprime une planche. |
 | `GET` | `/api/app/events` | session | Flux SSE (`ready`, `change`). |
 | `GET` | `/api/app/export` | session | Téléchargement JSON `noyau-export` v1. |
 | `GET` | `/api/app/stats?days=30` | session | Agrégats du tableau de bord (`days` : `7`, `30` ou `90`, défaut `30`). |
@@ -531,3 +536,29 @@ Réponse :
 
 - `GET /api/app/export` (session) télécharge `noyau-export-AAAAMMJJTHHMMSSZ.json`.
 - `POST /api/app/import` (session + CSRF, 5 Mo max) valide strictement le format, la version, les champs, l'intégrité référentielle et l'unicité, puis remplace atomiquement projets, tâches et notes. Les clés API, sessions et le journal d'audit sont conservés ; l'historique d'activité est vidé. En cas d'erreur, rien ne change.
+
+## 13. Espace design (interface)
+
+Les planches de dessin (`/design`) sont réservées à la session de l'interface (jamais d'accès par clé API ni par partage public). Le corps JSON est limité à 2 Mo, la scène à 4 000 éléments, la vignette à 400 000 caractères (`data:image/png|jpeg|webp;base64,`).
+
+```json
+{
+  "title": "Maquette accueil",
+  "width": 1600,
+  "height": 1000,
+  "background": "#0e0e10",
+  "scene": {
+    "elements": [
+      { "id": "el-1", "type": "stroke", "color": "#f4f4f5", "strokeWidth": 4, "opacity": 1, "pressure": 0.6, "points": [[10, 10, 0.4], [40, 50, 0.8]] },
+      { "id": "el-2", "type": "rect", "color": "#8957e5", "strokeWidth": 3, "opacity": 1, "x": 100, "y": 120, "w": 320, "h": 180 }
+    ]
+  },
+  "thumbnail": "data:image/jpeg;base64,…"
+}
+```
+
+- Types d'éléments : `stroke`, `highlighter`, `rect`, `ellipse`, `line`, `arrow`, `text`, `note` ; champs communs `id`, `type`, `color`, `strokeWidth`, `opacity` et `groupId` optionnel (1 à 64 caractères). Chaque schéma est `.strict()`.
+- `groupId` regroupe des éléments plats en un bloc (un élément de la bibliothèque ou un groupe dupliqué) : l’interface les sélectionne, déplace, redimensionne et supprime ensemble. Un groupe peut contenir plusieurs écrans sur la même planche.
+- Les exports PNG, SVG, JSON `noyau-design` (v1) et prompt IA sont générés côté navigateur, sans requête serveur.
+- `designCount` est exposé dans `GET /api/app/bootstrap`.
+- `manifest.webmanifest`, `sw.js` et `icons/*` sont servis par `dist/` (PWA installable).

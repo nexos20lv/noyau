@@ -224,6 +224,20 @@ CREATE TABLE IF NOT EXISTS outbound_webhook_deliveries (
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS idx_outbound_deliveries_webhook ON outbound_webhook_deliveries(webhook_id, id DESC);
+
+CREATE TABLE IF NOT EXISTS designs (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 80),
+  width INTEGER NOT NULL DEFAULT 1600 CHECK (width BETWEEN 320 AND 4096),
+  height INTEGER NOT NULL DEFAULT 1000 CHECK (height BETWEEN 320 AND 4096),
+  background TEXT NOT NULL DEFAULT '#0e0e10',
+  scene TEXT NOT NULL DEFAULT '{}',
+  thumbnail TEXT,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_designs_updated ON designs(updated_at DESC, id DESC);
 `;
 
 db.exec(SCHEMA);
@@ -239,7 +253,7 @@ const sessionColumns = db.prepare('PRAGMA table_info(sessions)').all().map((colu
 if (!sessionColumns.includes('ip')) db.exec('ALTER TABLE sessions ADD COLUMN ip TEXT');
 if (!sessionColumns.includes('user_agent')) db.exec('ALTER TABLE sessions ADD COLUMN user_agent TEXT');
 const schemaVersion = db.pragma('user_version', { simple: true });
-if (schemaVersion < 4) db.pragma('user_version = 4');
+if (schemaVersion < 5) db.pragma('user_version = 5');
 
 const transactionHooks = new AsyncLocalStorage();
 

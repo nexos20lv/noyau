@@ -47,6 +47,7 @@ const messages = {
     'labels.action': 'Action',
     'labels.apiKey': 'Clé API',
     'labels.webhook': 'Webhook',
+    'labels.design': 'Planche',
 
     'validation.invalidId': '{label} : identifiant invalide.',
     'validation.positiveInteger': 'Entier positif attendu.',
@@ -86,6 +87,10 @@ const messages = {
     'validation.linkUrlDetail': 'URL requise pour le type LINK.',
     'validation.contentRequired': 'Le contenu est requis.',
     'validation.contentDetail': 'Contenu requis pour ce type.',
+    'validation.designColor': 'Couleur attendue au format #RRGGBB.',
+    'validation.designElement': 'Élément de dessin incomplet ou invalide.',
+    'validation.designElementsMax': '4000 éléments maximum par planche.',
+    'validation.designThumbnail': 'Vignette invalide.',
 
     'auth.sessionRequired': 'Session requise.',
     'auth.sessionInvalid': 'Session invalide ou expirée.',
@@ -128,6 +133,7 @@ const messages = {
     'errors.apiKeyNotFound': 'Clé API introuvable.',
     'errors.sessionNotFound': 'Session introuvable.',
     'errors.webhookNotFound': 'Webhook introuvable.',
+    'errors.designNotFound': 'Planche de design introuvable.',
 
     'sync.projectNameRequired': 'Le nom est requis pour créer un projet.',
     'sync.projectNameDetail': 'Nom requis pour un nouveau projet.',
@@ -260,6 +266,7 @@ const messages = {
     'labels.action': 'Action',
     'labels.apiKey': 'API key',
     'labels.webhook': 'Webhook',
+    'labels.design': 'Board',
 
     'validation.invalidId': '{label}: invalid identifier.',
     'validation.positiveInteger': 'Positive integer expected.',
@@ -299,6 +306,10 @@ const messages = {
     'validation.linkUrlDetail': 'URL required for the LINK type.',
     'validation.contentRequired': 'Content is required.',
     'validation.contentDetail': 'Content required for this type.',
+    'validation.designColor': 'Color expected as #RRGGBB.',
+    'validation.designElement': 'Design element is incomplete or invalid.',
+    'validation.designElementsMax': 'Maximum 4000 elements per board.',
+    'validation.designThumbnail': 'Invalid thumbnail.',
 
     'auth.sessionRequired': 'Session required.',
     'auth.sessionInvalid': 'Invalid or expired session.',
@@ -341,6 +352,7 @@ const messages = {
     'errors.apiKeyNotFound': 'API key not found.',
     'errors.sessionNotFound': 'Session not found.',
     'errors.webhookNotFound': 'Webhook not found.',
+    'errors.designNotFound': 'Design board not found.',
 
     'sync.projectNameRequired': 'Name is required to create a project.',
     'sync.projectNameDetail': 'Name required for a new project.',

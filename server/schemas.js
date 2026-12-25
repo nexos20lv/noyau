@@ -405,6 +405,85 @@ const exportNoteSchema = z
   })
   .strict();
 
+/* ---------- Espace design ---------- */
+
+export const DESIGN_ELEMENT_TYPES = ['stroke', 'highlighter', 'rect', 'ellipse', 'line', 'arrow', 'text', 'note'];
+
+const colorSchema = z
+  .string()
+  .trim()
+  .regex(/^#[0-9a-fA-F]{6}$/, 'validation.designColor');
+
+const designPointSchema = z
+  .array(z.number().finite().min(-100000).max(100000))
+  .min(2, 'validation.designElement')
+  .max(3, 'validation.designElement');
+
+const designElementBase = {
+  id: z.string().trim().min(1).max(64),
+  type: z.enum(DESIGN_ELEMENT_TYPES),
+  color: colorSchema,
+  strokeWidth: z.number().finite().min(0.5).max(120),
+  opacity: z.number().finite().min(0.05).max(1).default(1),
+};
+
+export const designElementSchema = z
+  .object({
+    ...designElementBase,
+    points: z.array(designPointSchema).max(20000).optional(),
+    x: z.number().finite().min(-100000).max(100000).optional(),
+    y: z.number().finite().min(-100000).max(100000).optional(),
+    w: z.number().finite().min(-100000).max(100000).optional(),
+    h: z.number().finite().min(-100000).max(100000).optional(),
+    text: z.string().max(4000).optional(),
+    fontSize: z.number().finite().min(6).max(400).optional(),
+    fill: colorSchema.nullable().optional(),
+    pressure: z.number().finite().min(0).max(1).optional(),
+    groupId: z.string().trim().min(1).max(64).optional(),
+  })
+  .strict()
+  .refine((element) => {
+    if (element.type === 'stroke' || element.type === 'highlighter') {
+      return Array.isArray(element.points) && element.points.length >= 2;
+    }
+    if (element.type === 'text') return typeof element.text === 'string' && element.text.trim().length > 0;
+    if (element.type === 'note') return typeof element.text === 'string';
+    return ['x', 'y', 'w', 'h'].every((key) => typeof element[key] === 'number');
+  }, 'validation.designElement');
+
+export const designSceneSchema = z
+  .object({
+    elements: z.array(designElementSchema).max(4000, 'validation.designElementsMax'),
+  })
+  .strict();
+
+export const designCreateSchema = z
+  .object({
+    title: z.string().trim().min(1, 'validation.titleRequired').max(80, 'validation.max80'),
+    width: z.number().int().min(320).max(4096).default(1600),
+    height: z.number().int().min(320).max(4096).default(1000),
+    background: colorSchema.default('#0e0e10'),
+    scene: designSceneSchema.default({ elements: [] }),
+  })
+  .strict();
+
+export const designUpdateSchema = z
+  .object({
+    title: z.string().trim().min(1, 'validation.titleRequired').max(80, 'validation.max80').optional(),
+    width: z.number().int().min(320).max(4096).optional(),
+    height: z.number().int().min(320).max(4096).optional(),
+    background: colorSchema.optional(),
+    scene: designSceneSchema.optional(),
+    thumbnail: z
+      .string()
+      .max(400000, 'validation.designThumbnail')
+      .refine((value) => value === '' || /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/.test(value), 'validation.designThumbnail')
+      .nullable()
+      .optional(),
+  })
+  .strict()
+  .refine((value) => Object.keys(value).length > 0, 'validation.noFields');
+
 export const importSchema = z
   .object({
     format: z.literal('noyau-export', { message: 'validation.importFormat' }),

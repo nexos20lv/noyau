@@ -11,6 +11,7 @@ import Overview from './pages/Overview.jsx';
 import Workspace from './pages/Workspace.jsx';
 import ApiAccess from './pages/ApiAccess.jsx';
 import Settings from './pages/Settings.jsx';
+import Design from './pages/Design.jsx';
 import SharedView from './pages/SharedView.jsx';
 
 function BootScreen({ error, onRetry }) {
@@ -268,6 +269,10 @@ function Root() {
               onAuthLost={onAuthLost}
             />
           )}
+        />
+        <Route
+          path="/design"
+          element={<Design onAuthLost={onAuthLost} />}
         />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

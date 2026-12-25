@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { LogOut, Menu, RefreshCw, Search, ShieldCheck, X } from 'lucide-react';
+import { LogOut, Menu, PenTool, RefreshCw, Search, ShieldCheck, X } from 'lucide-react';
 import { Brand } from './Brand.jsx';
+import InstallButton from './InstallButton.jsx';
 import LanguageSwitch from './LanguageSwitch.jsx';
 import SearchOverlay from './SearchOverlay.jsx';
 import UpdateModal from './UpdateModal.jsx';
@@ -55,6 +56,7 @@ export default function Shell({ user, bootstrap, onLogout, onAuthLost, children 
   const inProjects = location.pathname === '/' || location.pathname.startsWith('/projects/');
   const inApi = location.pathname.startsWith('/api-access');
   const inSettings = location.pathname.startsWith('/settings');
+  const inDesign = location.pathname.startsWith('/design');
   const currentProjectId = Number(location.pathname.match(/^\/projects\/(\d+)/)?.[1]) || null;
 
   useEffect(() => {
@@ -83,8 +85,9 @@ export default function Shell({ user, bootstrap, onLogout, onAuthLost, children 
     if (inProjects) return;
     if (inApi) document.title = t('meta.apiTitle');
     else if (inSettings) document.title = t('meta.settingsTitle');
+    else if (inDesign) document.title = t('meta.designTitle');
     else document.title = t('meta.homeTitle');
-  }, [inApi, inProjects, inSettings, t]);
+  }, [inApi, inProjects, inSettings, inDesign, t]);
 
   useEffect(() => {
     const handleKeyDown = (event) => {
@@ -120,7 +123,7 @@ export default function Shell({ user, bootstrap, onLogout, onAuthLost, children 
         <div className="sidebar-scroll">
           <div className="side-label">
             <span>{t('shell.control')}</span>
-            <span>01—03</span>
+            <span>01—04</span>
           </div>
           <nav className="side-nav" aria-label={t('shell.sectionsAria')}>
             <Link to="/" className={`nav-item ${inProjects ? 'is-active' : ''}`} aria-current={inProjects ? 'page' : undefined}>
@@ -137,6 +140,11 @@ export default function Shell({ user, bootstrap, onLogout, onAuthLost, children 
               <span className="nav-idx">03</span>
               <span className="nav-label">{t('shell.settings')}</span>
               <span className="nav-count nav-count-icon" aria-hidden="true"><ShieldCheck size={14} /></span>
+            </Link>
+            <Link to="/design" className={`nav-item ${inDesign ? 'is-active' : ''}`} aria-current={inDesign ? 'page' : undefined}>
+              <span className="nav-idx">04</span>
+              <span className="nav-label">{t('shell.design')}</span>
+              <span className="nav-count nav-count-icon" aria-hidden="true"><PenTool size={14} /></span>
             </Link>
           </nav>
 
@@ -208,6 +216,7 @@ export default function Shell({ user, bootstrap, onLogout, onAuthLost, children 
             </button>
           </div>
           <div className="topbar-right">
+            <InstallButton />
             <button
               type="button"
               className="icon-btn update-btn"

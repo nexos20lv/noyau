@@ -48,7 +48,7 @@ Après une modification de `bin/`, `cli/` ou `shared/mcp.js`, lancez `npm run sy
 | `server/index.js` | Démarrage, écoute, planificateurs, arrêt propre `SIGTERM`/`SIGINT`. |
 | `server/app.js` | Assemblage Express, Helmet/CSP, montage des routeurs, fallback SPA, gestionnaire d'erreurs. |
 | `server/config.js` | Lecture et normalisation des variables d'environnement, avertissements. |
-| `server/db.js` | Schéma SQLite (version 4), migrations au démarrage, `transaction()`/`afterCommit()`, `closeDatabase()`. |
+| `server/db.js` | Schéma SQLite (version 5 : projets, tâches, notes, sécurité, webhooks sortants, planches design), migrations au démarrage, `transaction()`/`afterCommit()`, `closeDatabase()`. |
 | `server/auth.js` | Sessions (IP, user-agent), défis de connexion 2FA, CSRF, états OAuth, hachage de jetons. |
 | `server/middleware.js` | `requireSession`, `requireCsrf`, `requireApiAuth`, `requireScope`, CORS, audit, limiteur. |
 | `server/routes/` | Routeurs : `auth` (OAuth, 2FA), `app` (UI, sécurité, sessions, webhooks, statistiques), `v1` (API agents), `mcp`, `share`, `webhooks`. |
@@ -56,7 +56,8 @@ Après une modification de `bin/`, `cli/` ou `shared/mcp.js`, lancez `npm run sy
 | `shared/mcp.js` | Outils MCP (18) et gestionnaire JSON-RPC communs stdio et HTTP. |
 | `cli/` et `bin/noyau.js` | CLI `noyau` (client HTTP de `/api/v1`) et enveloppe MCP stdio. |
 | `packages/noyau-cli/` | Paquet npm public, copies générées par `npm run sync:cli`. |
-| `src/` | SPA React : pages (dont `Settings`), composants (dont `StatsPanel`), traductions, `styles.css`. |
+| `src/` | SPA React : pages (dont `Settings`, `Design`), composants (dont `StatsPanel`, `DesignCanvas`, `DesignEditor`, `DesignExportModal`, `InstallButton`), `lib/design.js`, traductions, `styles.css`. |
+| `public/` | PWA : `manifest.webmanifest`, `sw.js`, `icons/`, `favicon.svg`. |
 | `tests/` | Suites `api`, `features`, `cli`, `advanced`, `security-webhooks` et `helpers.js`. |
 | `scripts/seed.js` | Données de démonstration. |
 | `.github/workflows/` | `ci.yml` (build + tests), `docker.yml` (image GHCR/Docker Hub), `release.yml` (tag + release). |
@@ -92,7 +93,7 @@ Pour l'architecture détaillée, voir [ARCHITECTURE.md](ARCHITECTURE.md).
 - Ajouter le `CREATE TABLE IF NOT EXISTS` ou l'`ALTER TABLE` dans `server/db.js`.
 - Conserver les contraintes `STRICT`, `CHECK` et `FOREIGN KEY` cohérentes.
 - Ne jamais supprimer de colonne ou de table existante sans migration explicite.
-- Mettre à jour `PRAGMA user_version` dans `server/db.js` quand le schéma change (version actuelle : `4`).
+- Mettre à jour `PRAGMA user_version` dans `server/db.js` quand le schéma change (version actuelle : `5`).
 
 ### Nouvelle chaîne d'interface
 

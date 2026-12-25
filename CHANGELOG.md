@@ -2,6 +2,22 @@
 
 Toutes les modifications notables de NOYAU sont documentées dans ce fichier. Le format suit [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/) et le versionnement suit [Semantic Versioning](https://semver.org/lang/fr/).
 
+## [Unreleased]
+
+### Ajouté
+
+- **Espace design** (`/design`) : planches de dessin stockées sur le serveur (`designs`, `user_version = 5`), 11 outils tactiles (sélection, stylet sensible à la pression, surligneur, gomme, rectangle, ellipse, ligne, flèche, texte, note, déplacement), annuler/rétablir, zoom/pan à deux doigts, rejet de la paume, enregistrement automatique et vignettes. Export **PNG**, **SVG**, **JSON NOYAU** réimportable et **prompt IA** Markdown.
+- **Bibliothèque d’éléments design** (`src/lib/designStencils.js`) : 33 blocs prêts à poser (structure, formulaires, contenu, 5 écrans complets bureau/mobile dont accueil, tarifs, contact et tableau de bord), recherche et catégories dans un tiroir « Éléments ». Chaque bloc est un groupe plat (`groupId`) : sélection, déplacement, redimensionnement, duplication, suppression, calques et couleurs s’appliquent au groupe. Plusieurs écrans tiennent sur une même planche.
+- **Routes** : `GET`/`POST /api/app/designs`, `GET`/`PATCH`/`DELETE /api/app/designs/:id` (session + CSRF, corps 2 Mo max, validation Zod stricte), `designCount` dans le bootstrap.
+- **PWA** : `manifest.webmanifest`, service worker `sw.js` (coque hors ligne, API jamais mise en cache), icônes 192/512/maskable et `apple-touch-icon`, bouton **Installer l’application** (invite native ou aide manuelle iOS/Android).
+- **Tablette** : cibles tactiles 40–44 px, champs 16 px (anti-zoom iOS), zones sûres, rail d’outils horizontal et panneau en tiroir sur petit écran.
+- Suite de tests `tests/design.test.js` (CRUD, validation, accès, PWA, `groupId` des groupes).
+
+### Modifié
+
+- `server/app.js` : CSP `worker-src`/`manifest-src`, en-têtes `no-cache` pour `sw.js` et le manifeste.
+- `DESIGN.md`, `ARCHITECTURE.md`, `API.md`, `README.md`, `README.fr.md` : documentation de l’espace design et de la PWA.
+
 ## [1.4.0] — 2026-12-22
 
 ### Ajouté

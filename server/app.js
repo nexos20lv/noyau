@@ -39,6 +39,8 @@ export function createApp() {
           scriptSrcAttr: ["'none'"],
           styleSrc: ["'self'", "'unsafe-inline'"],
           connectSrc: ["'self'"],
+          workerSrc: ["'self'"],
+          manifestSrc: ["'self'"],
           upgradeInsecureRequests: config.secureCookies ? [] : null,
         },
       },
@@ -86,6 +88,15 @@ export function createApp() {
       setHeaders(res, filePath) {
         if (filePath.includes(`${path.sep}assets${path.sep}`)) {
           res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        }
+        // PWA files must always be revalidated so updates reach installed devices.
+        if (filePath.endsWith(`${path.sep}sw.js`)) {
+          res.setHeader('Cache-Control', 'no-cache');
+          res.setHeader('Service-Worker-Allowed', '/');
+        }
+        if (filePath.endsWith(`${path.sep}manifest.webmanifest`)) {
+          res.setHeader('Cache-Control', 'no-cache');
+          res.setHeader('Content-Type', 'application/manifest+json; charset=utf-8');
         }
       },
     }),
