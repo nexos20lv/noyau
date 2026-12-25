@@ -5,13 +5,22 @@
 //   node scripts/release-notes.mjs           # écrit les notes Markdown sur la sortie standard
 //   node scripts/release-notes.mjs --check   # vérifie la cohérence des versions (sans réseau)
 
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 export const REPO = 'nexos20lv/noyau';
 export const DOCKERHUB_IMAGE = 'nexos20/noyau';
+export const NPM_PACKAGE = 'noyau-cli';
+// Même liste que packages/noyau-cli/scripts/sync.js.
+export const CLI_PACKAGE_FILES = [
+  ['bin/noyau.js', 'bin/noyau.js'],
+  ['cli/index.js', 'cli/index.js'],
+  ['cli/client.js', 'cli/client.js'],
+  ['cli/mcp.js', 'cli/mcp.js'],
+  ['shared/mcp.js', 'shared/mcp.js'],
+];
 
 function escapeRegExp(value) {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -30,7 +39,7 @@ export function changelogSection(changelog, version) {
   return (next === -1 ? rest : rest.slice(0, next)).trim();
 }
 
-export function buildReleaseNotes({ version, changelog, repo = REPO, dockerHubImage = DOCKERHUB_IMAGE }) {
+export function buildReleaseNotes({ version, changelog, repo = REPO, dockerHubImage = DOCKERHUB_IMAGE, npmPackage = NPM_PACKAGE }) {
   const tag = `v${version}`;
   const section = changelogSection(changelog, version);
   if (!section) throw new Error(`CHANGELOG.md : section « ## [${version}] » absente.`);
@@ -52,6 +61,14 @@ export function buildReleaseNotes({ version, changelog, repo = REPO, dockerHubIm
     `Images multi-architecture \`linux/amd64\` et \`linux/arm64\`, avec les tags \`${version}\`, \`${major}.${minor}\`, \`latest\`, \`main\` et \`sha-…\`.`,
     'Mise à jour : `docker compose pull && docker compose up -d` (les données restent dans le volume `noyau-data`).',
     '',
+    '## Paquet npm',
+    '',
+    '```bash',
+    `npm install -g ${npmPackage}@${version}`,
+    '```',
+    '',
+    'La CLI `noyau` et le serveur MCP stdio sont inclus, sans dépendance.',
+    '',
     `**Changelog complet** : ${compareUrl}`,
   ].join('\n');
 }
@@ -68,6 +85,14 @@ export function checkVersionConsistency(root = ROOT) {
 
   const cli = JSON.parse(readFileSync(join(root, 'packages/noyau-cli/package.json'), 'utf8'));
   if (cli.version !== version) errors.push(`packages/noyau-cli/package.json : version ${cli.version} au lieu de ${version}.`);
+
+  // Le paquet npm contient des copies : elles doivent être identiques aux sources.
+  for (const [source, target] of CLI_PACKAGE_FILES) {
+    const from = join(root, source);
+    const to = join(root, 'packages/noyau-cli', target);
+    const same = existsSync(to) && readFileSync(from).equals(readFileSync(to));
+    if (!same) errors.push(`packages/noyau-cli/${target} diffère de ${source} : lancez npm run sync:cli.`);
+  }
 
   const [major, minor] = version.split('.');
   const label = `'NOYAU v${major}.${minor}'`;

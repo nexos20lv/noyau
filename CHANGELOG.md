@@ -6,6 +6,7 @@ Toutes les modifications notables de NOYAU sont documentées dans ce fichier. Le
 
 ### Ajouté
 
+- **Publication npm automatique de `noyau-cli`** : le workflow **Release** publie `noyau-cli` sur npm une seule fois par version, comme pour les images Docker. Il ignore la publication si `noyau-cli@X.Y.Z` existe déjà, et affiche un avis sans échouer si le secret `NPM_TOKEN` est absent. Avant l’envoi, il relance `npm run sync:cli` et vérifie que les copies de `packages/noyau-cli` sont identiques aux sources (`node scripts/release-notes.mjs --check` fait aussi ce contrôle). Les notes de release ajoutent la section **Paquet npm** avec `npm install -g noyau-cli@X.Y.Z`.
 ## [1.5.0] — 2026-12-25
 
 ### Ajouté

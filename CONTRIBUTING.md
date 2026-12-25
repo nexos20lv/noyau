@@ -112,20 +112,28 @@ Sur chaque push vers `main`, le workflow `.github/workflows/release.yml` :
 4. s'il n'existe pas : configure l'identité Git du bot, crée et pousse le tag annoté `vX.Y.Z`, puis crée la release GitHub `NOYAU X.Y.Z` avec des notes Markdown générées par `node scripts/release-notes.mjs` (section du `CHANGELOG.md`, images et tags Docker, commande de mise à jour, lien de comparaison) ; si la section manque, les notes générées par GitHub sont utilisées ;
 5. supprime au passage une éventuelle branche distante portant le même nom que le tag.
 
-Le workflow a besoin de `contents: write` et `actions: write`. Un tag poussé avec le `GITHUB_TOKEN` ne déclenche pas d'autre workflow : la dernière étape vérifie donc, avec `gh run list --workflow docker.yml --branch "$TAG"`, qu'aucun build Docker n'existe pour ce tag, puis lance `gh workflow run docker.yml --ref "$TAG"` une seule fois (un push `main` ultérieur ne relance rien). Le workflow Docker construit alors l'image multi-architecture, exécute un test de fumée dans un conteneur, publie sur GHCR et Docker Hub (tags `X.Y.Z`, `X.Y`, `sha-…` ; si le secret `DOCKERHUB_TOKEN` est présent) et met à jour l'aperçu Docker Hub depuis `DOCKERHUB.md`. Pour un essai local des notes : `node scripts/release-notes.mjs`.
+Le workflow a besoin de `contents: write` et `actions: write`. Un tag poussé avec le `GITHUB_TOKEN` ne déclenche pas d'autre workflow : l'étape suivante vérifie, avec `gh run list --workflow docker.yml --branch "$TAG"`, qu'aucun build Docker n'existe pour ce tag, puis lance `gh workflow run docker.yml --ref "$TAG"` une seule fois (un push `main` ultérieur ne relance rien). Le workflow Docker construit alors l'image multi-architecture, exécute un test de fumée dans un conteneur, publie sur GHCR et Docker Hub (tags `X.Y.Z`, `X.Y`, `sha-…` ; si le secret `DOCKERHUB_TOKEN` est présent) et met à jour l'aperçu Docker Hub depuis `DOCKERHUB.md`. Pour un essai local des notes : `node scripts/release-notes.mjs`.
+
+La dernière étape publie le paquet npm `noyau-cli` sur npm (`npm publish ./packages/noyau-cli`) :
+
+- si le secret `NPM_TOKEN` est absent, l'étape affiche un avis et s'arrête sans échec ;
+- si `noyau-cli@X.Y.Z` est déjà publié, elle ne fait rien (un push `main` ultérieur ne republie pas) ;
+- sinon, elle relance `npm run sync:cli`, vérifie que `packages/noyau-cli` ne change pas (`git diff --exit-code`), publie avec un fichier `.npmrc` temporaire, puis vérifie la version avec `npm view`.
 
 Ne modifiez jamais un tag déjà publié : créez une nouvelle version correctif.
 
 ### Paquet npm `noyau-cli`
 
-Le paquet est préparé localement, pas publié automatiquement par la CI :
+Le paquet est publié automatiquement par le workflow **Release** (étape « Publish noyau-cli to npm ») à chaque nouvelle version, avec le secret GitHub Actions `NPM_TOKEN`. Créez un jeton npm (type **Automation**, ou **Granular** avec l'accès lecture/écriture au paquet `noyau-cli` et à l'organisation ou au compte propriétaire) dans npm, puis ajoutez-le dans **Settings → Secrets and variables → Actions → `NPM_TOKEN`** du dépôt GitHub. Ne l'écrivez jamais dans le dépôt.
+
+Après la fusion sur `main`, vérifiez `npm view noyau-cli version`. Pour publier une version déjà fusionnée (secret ajouté après coup, ou publication npm échouée) : relancez le workflow **Release** depuis l'onglet Actions (`Run workflow`), ou depuis un poste authentifié (`npm login`) :
 
 ```bash
-npm run pack:cli                          # synchronise puis crée l'archive locale
-npm publish ./packages/noyau-cli          # nécessite un jeton npm autorisé (NPM_TOKEN)
+npm run sync:cli                          # synchronise les copies bin/, cli/, shared/mcp.js
+npm publish ./packages/noyau-cli          # nécessite un jeton npm autorisé
 ```
 
-Le jeton npm doit être fourni par l'environnement ou une session `npm login` sur la machine d'édition ; ne l'écrivez jamais dans le dépôt. Vérifiez `npm view noyau-cli version` après publication.
+Pour un essai local de l'archive : `npm run pack:cli`.
 
 ## 8. Checklist de pull request
 

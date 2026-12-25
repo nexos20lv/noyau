@@ -80,3 +80,28 @@ jobs:
           else
             echo "Build Docker déjà présent pour $TAG (run $existing)."
           fi
+
+      - name: Publish noyau-cli to npm
+        env:
+          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          if [ -z "$NPM_TOKEN" ]; then
+            echo "::notice title=npm ignoré::Ajoutez le secret NPM_TOKEN pour publier noyau-cli sur npm."
+            exit 0
+          fi
+          published=$(npm view "noyau-cli@${VERSION}" version 2>/dev/null || true)
+          if [ -n "$published" ]; then
+            echo "noyau-cli ${VERSION} est déjà publié sur npm."
+            exit 0
+          fi
+          # Le paquet contient des copies : on vérifie qu'elles sont identiques aux sources.
+          npm run sync:cli
+          git diff --exit-code -- packages/noyau-cli
+          echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > "$RUNNER_TEMP/npmrc"
+          export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc"
+          npm publish ./packages/noyau-cli
+          rm -f "$RUNNER_TEMP/npmrc"
+          npm view "noyau-cli@${VERSION}" version

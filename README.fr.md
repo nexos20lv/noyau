@@ -754,7 +754,7 @@ Les cinq suites (`tests/api.test.js`, `tests/features.test.js`, `tests/cli.test.
 3. `npm ci --include=dev && npm run build`
 4. Redémarrez le serveur ; le schéma est créé/mis à niveau au démarrage.
 
-**Paquet npm de la CLI/MCP** : le paquet autonome `noyau-cli` (CLI + serveur MCP stdio, sans dépendance) est dans `packages/noyau-cli/`. Après `npm run pack:cli`, publiez-le avec `npm publish ./packages/noyau-cli` ; les utilisateurs l'installent avec `npm install -g noyau-cli`. `npm run sync:cli` recopie les sources `bin/`, `cli/` et `shared/mcp.js` dans le paquet.
+**Paquet npm de la CLI/MCP** : le paquet autonome `noyau-cli` (CLI + serveur MCP stdio, sans dépendance) est dans `packages/noyau-cli/` ; les utilisateurs l'installent avec `npm install -g noyau-cli`. Le workflow **Release** publie chaque version sur npm une seule fois (étape « Publish noyau-cli to npm », secret `NPM_TOKEN` ; ignoré avec un avis si le secret manque ou si la version existe déjà). `npm run sync:cli` recopie les sources `bin/`, `cli/` et `shared/mcp.js` dans le paquet, et `npm run pack:cli` crée une archive locale.
 
 ---
 

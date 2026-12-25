@@ -29,6 +29,8 @@ test('NOYAU — publication des versions', async (t) => {
     assert.ok(notes.includes(`docker pull nexos20/noyau:${version}`));
     assert.ok(notes.includes(`docker pull ghcr.io/nexos20lv/noyau:${version}`));
     assert.ok(notes.includes(`\`${major}.${minor}\``));
+    assert.match(notes, /## Paquet npm/);
+    assert.ok(notes.includes(`npm install -g noyau-cli@${version}`));
     assert.match(notes, /\*\*Changelog complet\*\* : https:\/\/github\.com\/nexos20lv\/noyau\//);
     assert.throws(() => buildReleaseNotes({ version: '9.9.9', changelog }), /absente/);
   });
@@ -43,6 +45,18 @@ test('NOYAU — publication des versions', async (t) => {
     assert.match(workflow, /actions: write/);
     assert.match(workflow, /gh run list --workflow docker\.yml --branch "\$TAG"/);
     assert.match(workflow, /gh workflow run docker\.yml --ref "\$TAG"/);
+  });
+
+  await t.test('le workflow Release publie noyau-cli sur npm une seule fois par version', () => {
+    const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
+    assert.match(workflow, /NPM_TOKEN: \$\{\{ secrets\.NPM_TOKEN \}\}/);
+    assert.match(workflow, /npm view "noyau-cli@\$\{VERSION\}" version/);
+    assert.match(workflow, /npm run sync:cli/);
+    assert.match(workflow, /git diff --exit-code -- packages\/noyau-cli/);
+    assert.match(workflow, /NPM_CONFIG_USERCONFIG="\$RUNNER_TEMP\/npmrc" npm publish|npm publish \.\/packages\/noyau-cli/);
+    assert.match(workflow, /NPM_TOKEN: \$\{\{ secrets\.NPM_TOKEN \}\}/);
+    // Le jeton n'apparaît jamais en clair dans le fichier de workflow.
+    assert.doesNotMatch(workflow, /npm_[A-Za-z0-9]{20,}/);
   });
 
   await t.test('le workflow Docker publie les tags de version sur un tag v*', () => {

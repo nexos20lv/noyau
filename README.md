@@ -756,7 +756,7 @@ The five suites (`tests/api.test.js`, `tests/features.test.js`, `tests/cli.test.
 3. `npm ci --include=dev && npm run build`
 4. Restart the server; the schema is created/upgraded at startup.
 
-**CLI/MCP npm package**: the standalone `noyau-cli` package (CLI + stdio MCP server, no dependency) lives in `packages/noyau-cli/`. After `npm run pack:cli`, publish it with `npm publish ./packages/noyau-cli`; users install it with `npm install -g noyau-cli`. `npm run sync:cli` copies `bin/`, `cli/` and `shared/mcp.js` into the package.
+**CLI/MCP npm package**: the standalone `noyau-cli` package (CLI + stdio MCP server, no dependency) lives in `packages/noyau-cli/`; users install it with `npm install -g noyau-cli`. The **Release** workflow publishes each version to npm once (step “Publish noyau-cli to npm”, secret `NPM_TOKEN`; skipped with a notice when the secret is missing or the version already exists). `npm run sync:cli` copies `bin/`, `cli/` and `shared/mcp.js` into the package, and `npm run pack:cli` builds a local archive.
 
 ---
 
