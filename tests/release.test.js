@@ -33,19 +33,22 @@ test('NOYAU — publication des versions', async (t) => {
     assert.throws(() => buildReleaseNotes({ version: '9.9.9', changelog }), /absente/);
   });
 
-  await t.test('le workflow Release crée le tag et la release sans relancer Docker en double', () => {
+  await t.test('le workflow Release crée le tag et la release, puis lance Docker une fois par tag', () => {
     const workflow = readFileSync(new URL('../.github/workflows/release.yml', import.meta.url), 'utf8');
     assert.match(workflow, /scripts\/release-notes\.mjs --check/);
     assert.match(workflow, /scripts\/release-notes\.mjs > "\$NOTES_FILE"/);
     assert.match(workflow, /gh release create "\$TAG" --title "NOYAU \$\{TAG#v\}" --notes-file "\$NOTES_FILE"/);
     assert.match(workflow, /--generate-notes/);
-    assert.doesNotMatch(workflow, /gh workflow run docker\.yml/);
     assert.match(workflow, /git push origin "\$TAG"/);
+    assert.match(workflow, /actions: write/);
+    assert.match(workflow, /gh run list --workflow docker\.yml --branch "\$TAG"/);
+    assert.match(workflow, /gh workflow run docker\.yml --ref "\$TAG"/);
   });
 
-  await t.test('le workflow Docker déclenche la publication sur les tags v*', () => {
+  await t.test('le workflow Docker publie les tags de version sur un tag v*', () => {
     const workflow = readFileSync(new URL('../.github/workflows/docker.yml', import.meta.url), 'utf8');
     assert.match(workflow, /tags: \['v\*'\]/);
+    assert.match(workflow, /workflow_dispatch:/);
     assert.match(workflow, /type=semver,pattern=\{\{version\}\}/);
     assert.match(workflow, /type=semver,pattern=\{\{major\}\}\.\{\{minor\}\}/);
   });

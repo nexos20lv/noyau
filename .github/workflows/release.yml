@@ -7,6 +7,7 @@ on:
 
 permissions:
   contents: write
+  actions: write
 
 concurrency:
   group: release-main
@@ -63,4 +64,19 @@ jobs:
             echo "::warning title=Notes de release générées::CHANGELOG.md n'a pas fourni de section pour ${TAG}."
             gh release create "$TAG" --title "NOYAU ${TAG#v}" --generate-notes
           fi
-          # Le push du tag v* déclenche docker.yml (publication des tags de version), sans relance manuelle.
+
+      - name: Ensure Docker build for the tag
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # Un tag poussé avec GITHUB_TOKEN ne déclenche pas docker.yml : on lance
+          # la publication des images de version une seule fois par tag.
+          existing=$(gh run list --workflow docker.yml --branch "$TAG" --limit 1 --json databaseId --jq '.[0].databaseId // ""')
+          if [ -z "$existing" ]; then
+            echo "Aucun build Docker pour $TAG : déclenchement."
+            gh workflow run docker.yml --ref "$TAG"
+          else
+            echo "Build Docker déjà présent pour $TAG (run $existing)."
+          fi
