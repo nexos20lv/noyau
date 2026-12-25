@@ -11,7 +11,7 @@ Ce fichier s'adresse aux agents IA (Freebuff, Codex, Claude Code, Cursor, etc.) 
 - **Interface** : React 19 + Vite 8 + React Router 7, servie par Express depuis `dist/`.
 - **Validation** : Zod 4, schémas `.strict()` (tout champ inconnu est refusé).
 - **Langues** : interface et messages serveur en français (défaut) et en anglais. Les deux dictionnaires doivent rester alignés.
-- **Tests** : `node:test`, dix suites dans `tests/`. Pas de framework externe.
+- **Tests** : `node:test`, onze suites dans `tests/`. Pas de framework externe.
 
 ## 2. Commandes utiles
 
@@ -56,9 +56,9 @@ Après une modification de `bin/`, `cli/` ou `shared/mcp.js`, lancez `npm run sy
 | `shared/mcp.js` | Outils MCP (18) et gestionnaire JSON-RPC communs stdio et HTTP. |
 | `cli/` et `bin/noyau.js` | CLI `noyau` (client HTTP de `/api/v1`) et enveloppe MCP stdio. |
 | `packages/noyau-cli/` | Paquet npm public, copies générées par `npm run sync:cli`. |
-| `src/` | SPA React : pages (dont `Settings`, `Design`), composants (dont `StatsPanel`, `DesignCanvas`, `DesignEditor`, `DesignExportModal`, `InstallButton`), `lib/design.js`, traductions, `styles.css`. |
+| `src/` | SPA React : pages (dont `Settings`, `Design`), composants (dont `StatsPanel`, `DesignCanvas`, `DesignEditor`, `DesignLayers`, `DesignInspector`, `DesignExportModal`, `DesignPresentation`, `InstallButton`), `lib/design.js`, `lib/designFrames.js` (planches, sélection, alignement), `lib/designSpec.js`, `lib/pdf.js`, traductions, `styles.css`. |
 | `public/` | PWA : `manifest.webmanifest`, `sw.js`, `icons/`, `favicon.svg`. |
-| `tests/` | Suites `api`, `features`, `cli`, `advanced`, `security-webhooks` et `helpers.js`. |
+| `tests/` | Suites `api`, `features`, `cli`, `advanced`, `security-webhooks`, `design`, `design-v2`, `today`, `agents`, `lot5`, `lot6` et `helpers.js`. |
 | `scripts/seed.js` | Données de démonstration. |
 | `.github/workflows/` | `ci.yml` (build + tests), `docker.yml` (image GHCR/Docker Hub), `release.yml` (tag + release). |
 | `docs/screenshots/` | Captures utilisées par les README. |

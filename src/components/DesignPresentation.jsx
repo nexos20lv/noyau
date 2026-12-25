@@ -12,9 +12,10 @@ export default function DesignPresentation({ design, onClose }) {
     if (screens.length) {
       return screens.map((screen, index) => ({
         id: screen.id,
-        name: screen.stencilId
+        name: screen.name || (screen.stencilId
           ? t(`design.library.items.${screen.stencilId}`)
-          : t('design.present.freeScreen', { number: index + 1 }),
+          : t('design.present.freeScreen', { number: index + 1 })),
+        background: screen.frame?.fill || design.background,
         bounds: screen.bounds,
         elements: screen.elements,
       }));
@@ -22,6 +23,7 @@ export default function DesignPresentation({ design, onClose }) {
     return [{
       id: 'board',
       name: t('design.present.boardSlide'),
+      background: design.background,
       bounds: { x: 0, y: 0, w: design.width, h: design.height },
       elements,
     }];
@@ -72,7 +74,7 @@ export default function DesignPresentation({ design, onClose }) {
     ctx.clip();
     ctx.translate(ox - bounds.x * scale, oy - bounds.y * scale);
     ctx.scale(scale, scale);
-    ctx.fillStyle = design.background;
+    ctx.fillStyle = slide.background || design.background;
     ctx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h);
     for (const el of slide.elements) drawElement(ctx, el);
     ctx.restore();

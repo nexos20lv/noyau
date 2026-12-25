@@ -13,9 +13,12 @@ function ShortcutRow({ keys, label }) {
 }
 
 export default function ShortcutsModal({ onClose }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const isEn = lang === 'en';
   const tools = [
     [['V'], 'toolSelect'],
+    [['F'], 'toolFrame'],
+    [['I'], 'toolImage'],
     [['P'], 'toolPen'],
     [['H'], 'toolHighlighter'],
     [['E'], 'toolEraser'],
@@ -40,6 +43,13 @@ export default function ShortcutsModal({ onClose }) {
         <ShortcutRow keys={['/']} label={t('shortcuts.search')} />
         <ShortcutRow keys={['?']} label={t('shortcuts.thisPanel')} />
         <ShortcutRow keys={['Échap']} label={t('shortcuts.closeModal')} />
+        <ShortcutRow keys={['Ctrl', 'D']} label={t('shortcuts.duplicate')} />
+        <ShortcutRow keys={['Ctrl', 'C']} label={t('shortcuts.copy')} />
+        <ShortcutRow keys={['Ctrl', 'V']} label={t('shortcuts.paste')} />
+        <ShortcutRow keys={['Ctrl', 'A']} label={t('shortcuts.selectAll')} />
+        <ShortcutRow keys={['Ctrl', 'G']} label={t('shortcuts.group')} />
+        <ShortcutRow keys={['Ctrl', isEn ? 'Shift' : 'Maj', 'G']} label={t('shortcuts.ungroup')} />
+        <ShortcutRow keys={[isEn ? 'Arrows' : 'Flèches']} label={t('shortcuts.nudge')} />
       </section>
       <section className="shortcut-group">
         <h3>{t('shortcuts.designTitle')}</h3>
@@ -53,6 +63,7 @@ export default function ShortcutsModal({ onClose }) {
         <ShortcutRow keys={['Ctrl', 'Maj', 'Z']} label={t('shortcuts.redo')} />
         <ShortcutRow keys={['Suppr']} label={t('shortcuts.delete')} />
         <ShortcutRow keys={['Échap']} label={t('shortcuts.deselect')} />
+        <ShortcutRow keys={[isEn ? 'Double-click' : 'Double-clic']} label={t('shortcuts.editText')} />
       </section>
       <section className="shortcut-group">
         <h3>{t('shortcuts.presentTitle')}</h3>

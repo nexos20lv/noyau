@@ -436,7 +436,7 @@ const exportNoteSchema = z
 
 /* ---------- Espace design ---------- */
 
-export const DESIGN_ELEMENT_TYPES = ['stroke', 'highlighter', 'rect', 'ellipse', 'line', 'arrow', 'text', 'note'];
+export const DESIGN_ELEMENT_TYPES = ['stroke', 'highlighter', 'rect', 'ellipse', 'line', 'arrow', 'text', 'note', 'frame', 'image'];
 
 const colorSchema = z
   .string()
@@ -471,6 +471,20 @@ export const designElementSchema = z
     groupId: z.string().trim().min(1).max(64).optional(),
     componentId: z.string().trim().min(1).max(64).optional(),
     flowTo: z.string().trim().min(1).max(64).optional(),
+    frameId: z.string().trim().min(1).max(64).optional(),
+    hidden: z.boolean().optional(),
+    locked: z.boolean().optional(),
+    name: z.string().trim().min(1).max(80).optional(),
+    radius: z.number().finite().min(0).max(400).optional(),
+    textAlign: z.enum(['left', 'center', 'right']).optional(),
+    fontWeight: z.number().int().min(100).max(900).optional(),
+    lineHeight: z.number().finite().min(0.8).max(3).optional(),
+    clip: z.boolean().optional(),
+    src: z
+      .string()
+      .max(1500000, 'validation.designImage')
+      .regex(/^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/, 'validation.designImage')
+      .optional(),
   })
   .strict()
   .refine((element) => {
@@ -479,6 +493,12 @@ export const designElementSchema = z
     }
     if (element.type === 'text') return typeof element.text === 'string' && element.text.trim().length > 0;
     if (element.type === 'note') return typeof element.text === 'string';
+    if (element.type === 'frame') {
+      return ['x', 'y', 'w', 'h'].every((key) => typeof element[key] === 'number') && !element.frameId;
+    }
+    if (element.type === 'image') {
+      return ['x', 'y', 'w', 'h'].every((key) => typeof element[key] === 'number') && typeof element.src === 'string';
+    }
     return ['x', 'y', 'w', 'h'].every((key) => typeof element[key] === 'number');
   }, 'validation.designElement');
 

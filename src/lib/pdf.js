@@ -149,7 +149,7 @@ function renderSliceToJpeg(design, slice) {
   canvas.width = Math.max(1, Math.round(b.w * scale));
   canvas.height = Math.max(1, Math.round(b.h * scale));
   const ctx = canvas.getContext('2d');
-  ctx.fillStyle = design.background;
+  ctx.fillStyle = slice.background || design.background;
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.scale(scale, scale);
   ctx.translate(-b.x, -b.y);
@@ -167,6 +167,7 @@ export function buildBoardPdf(design, lang = 'fr') {
     ? screens.map((screen, index) => ({
       title: `${design.title} — ${screenDisplayName(screen, index, lang)}`,
       bounds: screen.bounds,
+      background: screen.frame?.fill || design.background,
       elements: screen.elements,
     }))
     : [{

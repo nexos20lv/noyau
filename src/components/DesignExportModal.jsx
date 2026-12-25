@@ -10,6 +10,7 @@ import {
   sceneToSvg,
 } from '../lib/design.js';
 import { buildBoardPdf } from '../lib/pdf.js';
+import { frameSlice, getFrames, sceneBounds } from '../lib/designFrames.js';
 import { useI18n } from '../lib/i18n.jsx';
 
 function slugName(title) {
@@ -40,8 +41,43 @@ export default function DesignExportModal({ design, onClose }) {
   const [scale, setScale] = useState(1);
   const [busy, setBusy] = useState('');
   const [copied, setCopied] = useState('');
+  const [scope, setScope] = useState('all');
 
   const base = slugName(design.title);
+  const elements = design.scene?.elements ?? [];
+  const frames = getFrames(elements);
+  const frameName = (frame, index) => frame.name || t('design.frames.defaultName', { number: index + 1 });
+  const activeFrame = frames.find((frame) => frame.id === scope) ?? null;
+  // Build the rendered slice: one frame, or every frame of the document.
+  const slice = () => {
+    if (activeFrame) {
+      const part = frameSlice(elements, activeFrame);
+      const index = frames.indexOf(activeFrame);
+      return {
+        scene: { elements: part.elements },
+        bounds: part.bounds,
+        background: part.background,
+        title: `${design.title} — ${frameName(activeFrame, index)}`,
+        slug: slugName(`${base}-${frameName(activeFrame, index)}`),
+      };
+    }
+    if (frames.length) {
+      return {
+        scene: { elements },
+        bounds: sceneBounds(elements, design),
+        background: design.background,
+        title: design.title,
+        slug: base,
+      };
+    }
+    return {
+      scene: design.scene,
+      bounds: null,
+      background: design.background,
+      title: design.title,
+      slug: base,
+    };
+  };
   const formats = [
     { id: 'png', label: t('design.export.formats.png.label'), desc: t('design.export.formats.png.desc'), copyable: false },
     { id: 'svg', label: t('design.export.formats.svg.label'), desc: t('design.export.formats.svg.desc'), copyable: true },
@@ -51,26 +87,29 @@ export default function DesignExportModal({ design, onClose }) {
   ];
 
   const buildContent = async (format) => {
+    const part = slice();
     if (format === 'png') {
-      const blob = await sceneToPngBlob(design.scene, {
+      const blob = await sceneToPngBlob(part.scene, {
         width: design.width,
         height: design.height,
-        background: design.background,
+        background: part.background,
         scale,
+        ...(part.bounds ? { bounds: part.bounds } : {}),
       });
-      return { blob, filename: `${base}.png` };
+      return { blob, filename: `${part.slug}.png` };
     }
     if (format === 'svg') {
-      const svg = sceneToSvg(design.scene, {
+      const svg = sceneToSvg(part.scene, {
         width: design.width,
         height: design.height,
-        background: design.background,
-        title: design.title,
+        background: part.background,
+        title: part.title,
+        ...(part.bounds ? { bounds: part.bounds } : {}),
       });
       return {
         blob: new Blob([svg], { type: 'image/svg+xml;charset=utf-8' }),
         text: svg,
-        filename: `${base}.svg`,
+        filename: `${part.slug}.svg`,
       };
     }
     if (format === 'json') {
@@ -134,6 +173,20 @@ export default function DesignExportModal({ design, onClose }) {
       )}
     >
       <p className="design-export-lead">{t('design.export.lead')}</p>
+      {frames.length > 0 && (
+        <label className="field design-export-scope">
+          <span>{t('design.export.scope')}</span>
+          <select value={scope} onChange={(event) => setScope(event.target.value)}>
+            <option value="all">{t('design.export.scopeAll', { count: frames.length })}</option>
+            {frames.map((frame, index) => (
+              <option key={frame.id} value={frame.id}>
+                {`#${index + 1} · ${frameName(frame, index)}`}
+              </option>
+            ))}
+          </select>
+          <span className="field-hint">{t('design.export.scopeHint')}</span>
+        </label>
+      )}
       <div className="design-export-grid">
         {formats.map((format) => (
           <article key={format.id} className="design-export-card">
@@ -182,7 +235,7 @@ export default function DesignExportModal({ design, onClose }) {
           </article>
         ))}
       </div>
-      {design.scene.elements.length === 0 && (
+      {elements.length === 0 && (
         <p className="design-export-note mono">{t('design.export.emptyBoardNote')}</p>
       )}
     </Modal>

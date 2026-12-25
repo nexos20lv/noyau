@@ -95,6 +95,7 @@ const messages = {
     'validation.designElement': 'Élément de dessin incomplet ou invalide.',
     'validation.designElementsMax': '4000 éléments maximum par planche.',
     'validation.designThumbnail': 'Vignette invalide.',
+    'validation.designImage': 'Image invalide : utilisez PNG, JPEG, WebP ou GIF.',
 
     'auth.sessionRequired': 'Session requise.',
     'auth.sessionInvalid': 'Session invalide ou expirée.',
@@ -321,6 +322,7 @@ const messages = {
     'validation.designElement': 'Design element is incomplete or invalid.',
     'validation.designElementsMax': 'Maximum 4000 elements per board.',
     'validation.designThumbnail': 'Invalid thumbnail.',
+    'validation.designImage': 'Invalid image: use PNG, JPEG, WebP or GIF.',
 
     'auth.sessionRequired': 'Session required.',
     'auth.sessionInvalid': 'Invalid or expired session.',

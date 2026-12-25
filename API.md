@@ -380,9 +380,9 @@ curl -s -X POST "$NOYAU_URL/api/mcp" \
 | `POST` | `/api/auth/2fa/cancel` | cookie de défi | Supprime le défi et efface le cookie `noyau_login_challenge`. |
 | `POST` | `/api/app/import` | session + CSRF | Remplacement atomique (limite 5 Mo, max 500/5 000/5 000). |
 | `GET` | `/api/app/designs` | session | Liste les planches de l’espace design (sans la scène, avec vignette et `elementCount`). |
-| `POST` | `/api/app/designs` | session + CSRF | Crée une planche (`title`, `width`, `height`, `background`, `scene`), limite 2 Mo. |
+| `POST` | `/api/app/designs` | session + CSRF | Crée une planche (`title`, `width`, `height`, `background`, `scene`), limite 4 Mo. |
 | `GET` | `/api/app/designs/:id` | session | Planche complète avec `scene.elements` et `thumbnail`. |
-| `PATCH` | `/api/app/designs/:id` | session + CSRF | Met à jour titre, format, fond, scène et vignette (2 Mo max). |
+| `PATCH` | `/api/app/designs/:id` | session + CSRF | Met à jour titre, format, fond, scène et vignette (4 Mo max). |
 | `DELETE` | `/api/app/designs/:id` | session + CSRF | Supprime une planche. |
 | `GET` | `/api/app/events` | session | Flux SSE (`ready`, `change`). |
 | `GET` | `/api/app/export` | session | Téléchargement JSON `noyau-export` v1. |
@@ -539,7 +539,7 @@ Réponse :
 
 ## 13. Espace design (interface)
 
-Les planches de dessin (`/design`) sont réservées à la session de l'interface (jamais d'accès par clé API ni par partage public). Le corps JSON est limité à 2 Mo, la scène à 4 000 éléments, la vignette à 400 000 caractères (`data:image/png|jpeg|webp;base64,`).
+Les planches de dessin (`/design`) sont réservées à la session de l'interface (jamais d'accès par clé API ni par partage public). Le corps JSON est limité à 4 Mo, la scène à 4 000 éléments, la vignette à 400 000 caractères (`data:image/png|jpeg|webp;base64,`).
 
 ```json
 {
@@ -557,7 +557,10 @@ Les planches de dessin (`/design`) sont réservées à la session de l'interface
 }
 ```
 
-- Types d'éléments : `stroke`, `highlighter`, `rect`, `ellipse`, `line`, `arrow`, `text`, `note` ; champs communs `id`, `type`, `color`, `strokeWidth`, `opacity` et `groupId` optionnel (1 à 64 caractères). Chaque schéma est `.strict()`.
+- Types d'éléments : `stroke`, `highlighter`, `rect`, `ellipse`, `line`, `arrow`, `text`, `note`, `frame` et `image` ; champs communs `id`, `type`, `color`, `strokeWidth`, `opacity` et `groupId` optionnel (1 à 64 caractères). Chaque schéma est `.strict()`.
+- `frame` : planche indépendante (`x`, `y`, `w`, `h`, `fill` fond, `color` bordure, `name` optionnel 1 à 64 caractères, `radius`, `hidden`, `locked`). Une frame ne peut pas avoir de `frameId` (pas d’imbrication).
+- `image` : `src` obligatoire, data URL `data:image/(png|jpeg|webp|gif);base64,…` de 1 500 000 caractères maximum ; `radius` optionnel.
+- Champs optionnels des autres éléments : `frameId` (identifiant de la planche propriétaire), `hidden` (masqué, exclu du rendu et des exports), `locked` (verrouillé), `name` (1 à 64 caractères), `radius`, `textAlign` (`left`, `center`, `right`), `fontWeight` (100 à 900), `lineHeight` (0,8 à 3). Une scène sans frame reste une planche unique à l’ancienne.
 - `groupId` regroupe des éléments plats en un bloc (un élément de la bibliothèque ou un groupe dupliqué) : l’interface les sélectionne, déplace, redimensionne et supprime ensemble. Un groupe peut contenir plusieurs écrans sur la même planche.
 - `componentId` (optionnel, 1 à 64 caractères) relie plusieurs groupes : les copies liées partagent les mêmes styles (couleur, épaisseur, taille de texte) éléments par éléments. `flowTo` (optionnel, 1 à 64 caractères) est l’identifiant du groupe d’écran cible d’un flux : en mode présentation, toucher l’élément ouvre cet écran.
 - Les exports PNG, SVG, JSON `noyau-design` (v1) et prompt IA sont générés côté navigateur, sans requête serveur.

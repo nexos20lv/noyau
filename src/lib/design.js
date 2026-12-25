@@ -1,10 +1,13 @@
 /* Espace design — modèle de scène, rendu canvas/SVG, export et import. */
 
 export const DESIGN_FORMAT = 'noyau-design';
-export const DESIGN_VERSION = 1;
+export const DESIGN_VERSION = 2;
 export const MAX_ELEMENTS = 4000;
 
-export const ELEMENT_TYPES = ['stroke', 'highlighter', 'rect', 'ellipse', 'line', 'arrow', 'text', 'note'];
+export const ELEMENT_TYPES = ['stroke', 'highlighter', 'rect', 'ellipse', 'line', 'arrow', 'text', 'note', 'frame', 'image'];
+export const TEXT_ALIGNS = ['left', 'center', 'right'];
+export const IMAGE_SRC_RE = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/;
+export const MAX_IMAGE_SRC = 1500000;
 
 export const PALETTE = [
   '#f4f4f5',
@@ -81,15 +84,39 @@ export function textLayout(el) {
   const isNote = el.type === 'note';
   const padding = isNote ? 14 : 0;
   const lines = wrapText(el.text, Math.max(30, (el.w ?? 240) - padding * 2), fontSize);
-  const lineHeight = fontSize * (isNote ? 1.3 : 1.22);
+  const lineHeight = fontSize * clamp(finiteNumber(el.lineHeight, isNote ? 1.3 : 1.22), 0.8, 3);
+  const fontWeight = clamp(Math.round(finiteNumber(el.fontWeight, 400) / 100) * 100, 100, 900);
+  const align = TEXT_ALIGNS.includes(el.textAlign) ? el.textAlign : 'left';
   return {
     fontSize,
     padding,
     lines,
     lineHeight,
+    fontWeight,
+    align,
     height: Math.max(padding * 2 + lines.length * lineHeight, isNote ? 80 : 0),
     width: finiteNumber(el.w, 240),
   };
+}
+
+/** Path of a rounded rectangle; the radius is capped to half the smallest side. */
+export function roundedRectPath(ctx, x, y, w, h, radius = 0) {
+  const r = Math.max(0, Math.min(Math.abs(w) / 2, Math.abs(h) / 2, finiteNumber(radius, 0)));
+  ctx.beginPath();
+  if (r <= 0.01) {
+    ctx.rect(x, y, w, h);
+    return;
+  }
+  ctx.moveTo(x + r, y);
+  ctx.lineTo(x + w - r, y);
+  ctx.arcTo(x + w, y, x + w, y + r, r);
+  ctx.lineTo(x + w, y + h - r);
+  ctx.arcTo(x + w, y + h, x + w - r, y + h, r);
+  ctx.lineTo(x + r, y + h);
+  ctx.arcTo(x, y + h, x, y + h - r, r);
+  ctx.lineTo(x, y + r);
+  ctx.arcTo(x, y, x + r, y, r);
+  ctx.closePath();
 }
 
 export function elementBounds(el) {
@@ -427,7 +454,22 @@ function drawArrowHead(ctx, x1, y1, x2, y2, size, color) {
   ctx.fill();
 }
 
+function drawTextRun(ctx, el, layout, boxX, boxW) {
+  ctx.font = `${layout.fontWeight} ${layout.fontSize}px ${FONT_FAMILY}`;
+  ctx.textBaseline = 'top';
+  ctx.textAlign = layout.align;
+  const innerLeft = boxX + layout.padding;
+  const innerRight = boxX + boxW - layout.padding;
+  const alignX = layout.align === 'center' ? (innerLeft + innerRight) / 2 : layout.align === 'right' ? innerRight : innerLeft;
+  layout.lines.forEach((line, index) => {
+    if (!line) return;
+    ctx.fillText(line, alignX, finiteNumber(el.y) + layout.padding + index * layout.lineHeight);
+  });
+  ctx.textAlign = 'left';
+}
+
 export function drawElement(ctx, el) {
+  if (el.hidden) return;
   const opacity = clamp(finiteNumber(el.opacity, 1), 0.05, 1);
   const color = validColor(el.color);
   const width = strokeWidthFor(el);
@@ -439,16 +481,46 @@ export function drawElement(ctx, el) {
   ctx.fillStyle = color;
   ctx.lineWidth = width;
 
-  if (el.type === 'stroke' || el.type === 'highlighter') {
+  if (el.type === 'frame') {
+    const bounds = elementBounds(el);
+    const fill = validColor(el.fill, '#0e0e10');
+    const radius = clamp(finiteNumber(el.radius, 0), 0, 400);
+    roundedRectPath(ctx, bounds.x, bounds.y, bounds.w, bounds.h, radius);
+    ctx.fillStyle = fill;
+    ctx.fill();
+    if (width > 0) {
+      roundedRectPath(ctx, bounds.x, bounds.y, bounds.w, bounds.h, radius);
+      ctx.stroke();
+    }
+  } else if (el.type === 'image') {
+    const bounds = elementBounds(el);
+    const entry = typeof el.src === 'string' ? imageCache.get(el.src) : null;
+    if (entry?.image && entry.image.complete && entry.image.naturalWidth > 0) {
+      ctx.drawImage(entry.image, bounds.x, bounds.y, bounds.w, bounds.h);
+    } else {
+      roundedRectPath(ctx, bounds.x, bounds.y, bounds.w, bounds.h, clamp(finiteNumber(el.radius, 0), 0, 400));
+      ctx.fillStyle = 'rgba(128, 128, 140, 0.18)';
+      ctx.fill();
+      ctx.setLineDash([6, 4]);
+      ctx.strokeStyle = color;
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  } else if (el.type === 'stroke' || el.type === 'highlighter') {
     traceSmoothPath(ctx, el.points);
     ctx.stroke();
   } else if (el.type === 'rect') {
     const bounds = elementBounds(el);
+    const radius = clamp(finiteNumber(el.radius, 0), 0, 400);
     if (el.fill) {
+      roundedRectPath(ctx, bounds.x, bounds.y, bounds.w, bounds.h, radius);
       ctx.fillStyle = validColor(el.fill);
-      ctx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h);
+      ctx.fill();
     }
-    if (width > 0) ctx.strokeRect(bounds.x, bounds.y, bounds.w, bounds.h);
+    if (width > 0) {
+      roundedRectPath(ctx, bounds.x, bounds.y, bounds.w, bounds.h, radius);
+      ctx.stroke();
+    }
   } else if (el.type === 'ellipse') {
     const bounds = elementBounds(el);
     ctx.beginPath();
@@ -480,12 +552,8 @@ export function drawElement(ctx, el) {
     }
   } else if (el.type === 'text') {
     const layout = textLayout(el);
-    ctx.font = `${layout.fontSize}px ${FONT_FAMILY}`;
-    ctx.textBaseline = 'top';
     ctx.fillStyle = color;
-    layout.lines.forEach((line, index) => {
-      ctx.fillText(line, finiteNumber(el.x), finiteNumber(el.y) + index * layout.lineHeight);
-    });
+    drawTextRun(ctx, el, layout, finiteNumber(el.x), layout.width);
   } else if (el.type === 'note') {
     const x = finiteNumber(el.x);
     const y = finiteNumber(el.y);
@@ -497,22 +565,104 @@ export function drawElement(ctx, el) {
     ctx.lineWidth = Math.max(1, width);
     ctx.strokeRect(x, y, w, h);
     const layout = textLayout(el);
-    ctx.font = `${layout.fontSize}px ${FONT_FAMILY}`;
-    ctx.textBaseline = 'top';
     ctx.fillStyle = validColor(el.color, '#0e0e10');
-    layout.lines.forEach((line, index) => {
-      ctx.fillText(line, x + layout.padding, y + layout.padding + index * layout.lineHeight);
-    });
+    drawTextRun(ctx, el, layout, x, w);
   }
   ctx.restore();
 }
 
+/* ---------- Images (cache partagé pour le canvas et les exports) ---------- */
+
+const imageCache = new Map();
+
+/** Load an image once; resolves with the HTMLImageElement (or null outside a browser). */
+export function loadImage(src) {
+  if (typeof Image === 'undefined' || typeof src !== 'string') return Promise.resolve(null);
+  const existing = imageCache.get(src);
+  if (existing?.image && existing.image.complete) return Promise.resolve(existing.image);
+  if (existing?.promise) return existing.promise;
+  const image = new Image();
+  const promise = new Promise((resolve) => {
+    image.onload = () => resolve(image);
+    image.onerror = () => resolve(null);
+  });
+  image.src = src;
+  imageCache.set(src, { image, promise });
+  return promise;
+}
+
+export function ensureImagesLoaded(elements) {
+  const sources = new Set();
+  for (const el of elements ?? []) {
+    if (el.type === 'image' && typeof el.src === 'string') sources.add(el.src);
+  }
+  if (!sources.size) return Promise.resolve();
+  return Promise.all([...sources].map((src) => loadImage(src))).then(() => undefined);
+}
+
+/* ---------- Rendu d'une scène avec frames (planches) ---------- */
+
+/** Draw every frame (background, clipped children, border) then the root-level elements. */
+export function renderFrames(ctx, elements) {
+  const allFrames = elements.filter((el) => el.type === 'frame');
+  const allFrameIds = new Set(allFrames.map((frame) => frame.id));
+  for (const frame of allFrames) {
+    if (frame.hidden) continue;
+    const bounds = elementBounds(frame);
+    const opacity = clamp(finiteNumber(frame.opacity, 1), 0.05, 1);
+    const fill = validColor(frame.fill, '#0e0e10');
+    const width = strokeWidthFor(frame);
+    const radius = clamp(finiteNumber(frame.radius, 0), 0, 400);
+    ctx.save();
+    if (radius > 0) roundedRectPath(ctx, bounds.x, bounds.y, bounds.w, bounds.h, radius);
+    else {
+      ctx.beginPath();
+      ctx.rect(bounds.x, bounds.y, bounds.w, bounds.h);
+    }
+    ctx.clip();
+    ctx.save();
+    ctx.globalAlpha = opacity;
+    ctx.fillStyle = fill;
+    ctx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h);
+    ctx.restore();
+    for (const child of elements) {
+      if (child === frame || child.type === 'frame' || child.frameId !== frame.id) continue;
+      if (child.hidden) continue;
+      drawElement(ctx, child);
+    }
+    ctx.restore();
+    if (width > 0) {
+      ctx.save();
+      ctx.globalAlpha = opacity;
+      ctx.strokeStyle = validColor(frame.color, '#3b3b44');
+      ctx.lineWidth = width;
+      roundedRectPath(ctx, bounds.x, bounds.y, bounds.w, bounds.h, radius);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+  for (const el of elements) {
+    if (el.type === 'frame' || el.hidden) continue;
+    if (el.frameId && allFrameIds.has(el.frameId)) continue;
+    drawElement(ctx, el);
+  }
+}
+
 /** Draw the board background and its elements. Coordinates are world units. */
-export function renderScene(ctx, scene, { width, height, background }) {
+export function renderScene(ctx, scene, { width, height, background, bounds }) {
+  const elements = scene?.elements ?? [];
+  const area = bounds ?? { x: 0, y: 0, w: width, h: height };
   ctx.save();
+  ctx.beginPath();
+  ctx.rect(area.x, area.y, area.w, area.h);
+  ctx.clip();
   ctx.fillStyle = validColor(background, '#0e0e10');
-  ctx.fillRect(0, 0, width, height);
-  for (const el of scene.elements) drawElement(ctx, el);
+  ctx.fillRect(area.x, area.y, area.w, area.h);
+  if (elements.some((el) => el.type === 'frame')) {
+    renderFrames(ctx, elements);
+  } else {
+    for (const el of elements) drawElement(ctx, el);
+  }
   ctx.restore();
 }
 
@@ -544,25 +694,50 @@ function round(value) {
   return Math.round(value * 100) / 100;
 }
 
-function svgTextLines(el, { x, y, layout, color, fontFamily, anchor = 'start' }) {
+function svgTextElement(el, layout, color, boxX, boxW, extraAttrs = '') {
+  const align = layout.align;
+  const innerLeft = boxX + layout.padding;
+  const innerRight = boxX + boxW - layout.padding;
+  const x = align === 'center' ? (innerLeft + innerRight) / 2 : align === 'right' ? innerRight : innerLeft;
+  const anchor = align === 'center' ? 'middle' : align === 'right' ? 'end' : 'start';
   const spans = layout.lines.map((line, index) => (
-    `<tspan x="${round(x)}" dy="${index === 0 ? 0 : round(layout.lineHeight)}">${escapeXml(line)}</tspan>`
+    `<tspan x="${round(x)}" y="${round(finiteNumber(el.y) + layout.padding + layout.fontSize * 0.82 + index * layout.lineHeight)}">${escapeXml(line)}</tspan>`
   )).join('');
-  return `<text x="${round(x)}" y="${round(y + layout.fontSize * 0.82)}" fill="${color}" font-family='${fontFamily}' font-size="${layout.fontSize}" text-anchor="${anchor}" xml:space="preserve">${spans}</text>`;
+  return `<text fill="${color}" font-family='${FONT_FAMILY}' font-size="${layout.fontSize}" font-weight="${layout.fontWeight}" text-anchor="${anchor}" xml:space="preserve"${extraAttrs}>${spans}</text>`;
 }
 
 export function elementToSvg(el) {
+  if (el.hidden) return '';
   const opacity = clamp(finiteNumber(el.opacity, 1), 0.05, 1);
   const color = validColor(el.color);
   const width = strokeWidthFor(el);
   const common = `opacity="${opacity}" stroke="${color}" stroke-width="${round(width)}" stroke-linecap="round" stroke-linejoin="round"`;
+  if (el.type === 'frame') {
+    const b = elementBounds(el);
+    const radius = clamp(finiteNumber(el.radius, 0), 0, 400);
+    const fill = validColor(el.fill, '#0e0e10');
+    const rx = radius > 0 ? ` rx="${round(radius)}" ry="${round(radius)}"` : '';
+    return `<rect x="${round(b.x)}" y="${round(b.y)}" width="${round(b.w)}" height="${round(b.h)}"${rx} fill="${fill}" stroke="${color}" stroke-width="${round(width)}" opacity="${opacity}"/>`;
+  }
+  if (el.type === 'image') {
+    const b = elementBounds(el);
+    if (typeof el.src !== 'string' || !IMAGE_SRC_RE.test(el.src)) return '';
+    const rx = clamp(finiteNumber(el.radius, 0), 0, 400);
+    const clip = rx > 0
+      ? `<clipPath id="clip-${escapeXml(el.id)}"><rect x="${round(b.x)}" y="${round(b.y)}" width="${round(b.w)}" height="${round(b.h)}" rx="${round(rx)}" ry="${round(rx)}"/></clipPath>`
+      : '';
+    const clipAttr = rx > 0 ? ` clip-path="url(#clip-${escapeXml(el.id)})"` : '';
+    return `<g opacity="${opacity}">${clip}<image x="${round(b.x)}" y="${round(b.y)}" width="${round(b.w)}" height="${round(b.h)}" href="${el.src}" preserveAspectRatio="none"${clipAttr}/></g>`;
+  }
   if (el.type === 'stroke' || el.type === 'highlighter') {
     return `<path d="${smoothPathD(el.points)}" fill="none" ${common}/>`;
   }
   if (el.type === 'rect') {
     const b = elementBounds(el);
     const fill = el.fill ? validColor(el.fill) : 'none';
-    return `<rect x="${round(b.x)}" y="${round(b.y)}" width="${round(b.w)}" height="${round(b.h)}" fill="${fill}" ${common}/>`;
+    const radius = clamp(finiteNumber(el.radius, 0), 0, 400);
+    const rx = radius > 0 ? ` rx="${round(radius)}" ry="${round(radius)}"` : '';
+    return `<rect x="${round(b.x)}" y="${round(b.y)}" width="${round(b.w)}" height="${round(b.h)}"${rx} fill="${fill}" ${common}/>`;
   }
   if (el.type === 'ellipse') {
     const b = elementBounds(el);
@@ -585,10 +760,7 @@ export function elementToSvg(el) {
   }
   if (el.type === 'text') {
     const layout = textLayout(el);
-    const body = layout.lines.map((line, index) => (
-      `<tspan x="${round(finiteNumber(el.x))}" dy="${index === 0 ? 0 : round(layout.lineHeight)}">${escapeXml(line)}</tspan>`
-    )).join('');
-    return `<text x="${round(finiteNumber(el.x))}" y="${round(finiteNumber(el.y) + layout.fontSize * 0.82)}" fill="${color}" font-family='${FONT_FAMILY}' font-size="${layout.fontSize}" xml:space="preserve">${body}</text>`;
+    return svgTextElement(el, layout, color, finiteNumber(el.x), layout.width, ` opacity="${opacity}"`);
   }
   if (el.type === 'note') {
     const x = finiteNumber(el.x);
@@ -597,49 +769,98 @@ export function elementToSvg(el) {
     const h = finiteNumber(el.h);
     const fill = validColor(el.fill, '#f4f4f5');
     const layout = textLayout(el);
-    const text = svgTextLines(
-      el,
-      { x: x + layout.padding, y: y + layout.padding, layout, color: validColor(el.color, '#0e0e10'), fontFamily: FONT_FAMILY },
-    );
-    return `<g opacity="${opacity}"><rect x="${round(x)}" y="${round(y)}" width="${round(w)}" height="${round(h)}" fill="${fill}" stroke="${validColor(el.color, '#0e0e10')}" stroke-width="${round(Math.max(1, width))}"/>${text}</g>`;
+    const textColor = validColor(el.color, '#0e0e10');
+    const text = svgTextElement(el, layout, textColor, x, w);
+    return `<g opacity="${opacity}"><rect x="${round(x)}" y="${round(y)}" width="${round(w)}" height="${round(h)}" fill="${fill}" stroke="${textColor}" stroke-width="${round(Math.max(1, width))}"/>${text}</g>`;
   }
   return '';
 }
 
-export function sceneToSvg(scene, { width, height, background = '#0e0e10', title = '' }) {
-  const body = scene.elements.map((el) => elementToSvg(el)).join('\n  ');
+function sceneElementsToSvg(elements, { includeFrames = true } = {}) {
+  const allFrames = elements.filter((el) => el.type === 'frame');
+  const allFrameIds = new Set(allFrames.map((frame) => frame.id));
+  const parts = [];
+  if (includeFrames) {
+    for (const frame of allFrames) {
+      if (frame.hidden) continue;
+      const b = elementBounds(frame);
+      const radius = clamp(finiteNumber(frame.radius, 0), 0, 400);
+      const fill = validColor(frame.fill, '#0e0e10');
+      const width = strokeWidthFor(frame);
+      const opacity = clamp(finiteNumber(frame.opacity, 1), 0.05, 1);
+      const clipId = `frame-${escapeXml(frame.id)}`;
+      const rx = radius > 0 ? ` rx="${round(radius)}" ry="${round(radius)}"` : '';
+      const children = elements
+        .filter((el) => el.type !== 'frame' && el.frameId === frame.id && !el.hidden)
+        .map((el) => elementToSvg(el))
+        .join('');
+      parts.push(
+        `<g opacity="${opacity}"><clipPath id="${clipId}"><rect x="${round(b.x)}" y="${round(b.y)}" width="${round(b.w)}" height="${round(b.h)}"${rx}/></clipPath>`
+        + `<rect x="${round(b.x)}" y="${round(b.y)}" width="${round(b.w)}" height="${round(b.h)}"${rx} fill="${fill}"/>`
+        + `<g clip-path="url(#${clipId})">${children}</g>`
+        + (width > 0 ? `<rect x="${round(b.x)}" y="${round(b.y)}" width="${round(b.w)}" height="${round(b.h)}"${rx} fill="none" stroke="${validColor(frame.color, '#3b3b44')}" stroke-width="${round(width)}"/>` : '')
+        + '</g>',
+      );
+    }
+  }
+  for (const el of elements) {
+    if (el.type === 'frame' || el.hidden) continue;
+    if (el.frameId && allFrameIds.has(el.frameId)) continue;
+    parts.push(elementToSvg(el));
+  }
+  return parts.filter(Boolean).join('\n  ');
+}
+
+export function sceneToSvg(scene, { width, height, background = '#0e0e10', title = '', bounds = null }) {
+  const elements = scene?.elements ?? [];
+  const area = bounds ?? { x: 0, y: 0, w: width, h: height };
+  const hasFrames = elements.some((el) => el.type === 'frame');
+  const body = hasFrames
+    ? sceneElementsToSvg(elements)
+    : elements
+      .filter((el) => el.type !== 'frame' && !el.hidden && (!el.frameId || !elements.some((f) => f.type === 'frame' && f.id === el.frameId)))
+      .map((el) => elementToSvg(el))
+      .filter(Boolean)
+      .join('\n  ');
+  const clipId = 'scene-clip';
   return [
     '<?xml version="1.0" encoding="UTF-8"?>',
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" role="img" aria-label="${escapeXml(title || 'NOYAU design')}">`,
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${round(area.w)}" height="${round(area.h)}" viewBox="${round(area.x)} ${round(area.y)} ${round(area.w)} ${round(area.h)}" role="img" aria-label="${escapeXml(title || 'NOYAU design')}">`,
     `  <title>${escapeXml(title || 'NOYAU design')}</title>`,
-    `  <rect width="${width}" height="${height}" fill="${validColor(background, '#0e0e10')}"/>`,
+    `  <clipPath id="${clipId}"><rect x="${round(area.x)}" y="${round(area.y)}" width="${round(area.w)}" height="${round(area.h)}"/></clipPath>`,
+    `  <rect x="${round(area.x)}" y="${round(area.y)}" width="${round(area.w)}" height="${round(area.h)}" fill="${validColor(background, '#0e0e10')}"/>`,
+    `  <g clip-path="url(#${clipId})">`,
     `  ${body}`,
+    '  </g>',
     '</svg>',
   ].join('\n');
 }
 
 /* ---------- Export PNG ---------- */
 
-function drawBoardToCanvas(scene, { width, height, background, scale = 1 }) {
+function drawBoardToCanvas(scene, { width, height, background, scale = 1, bounds = null }) {
+  const area = bounds ?? { x: 0, y: 0, w: width, h: height };
   const canvas = document.createElement('canvas');
-  canvas.width = Math.max(1, Math.round(width * scale));
-  canvas.height = Math.max(1, Math.round(height * scale));
+  canvas.width = Math.max(1, Math.round(area.w * scale));
+  canvas.height = Math.max(1, Math.round(area.h * scale));
   const ctx = canvas.getContext('2d');
-  ctx.setTransform(scale, 0, 0, scale, 0, 0);
-  renderScene(ctx, scene, { width, height, background });
+  ctx.setTransform(scale, 0, 0, scale, -area.x * scale, -area.y * scale);
+  renderScene(ctx, scene, { width: area.w, height: area.h, background, bounds: area });
   return canvas;
 }
 
-export function sceneToPngBlob(scene, { width, height, background, scale = 1 }) {
-  const canvas = drawBoardToCanvas(scene, { width, height, background, scale });
+export async function sceneToPngBlob(scene, { width, height, background, scale = 1, bounds = null }) {
+  await ensureImagesLoaded(scene?.elements ?? []);
+  const canvas = drawBoardToCanvas(scene, { width, height, background, scale, bounds });
   return new Promise((resolve) => {
     canvas.toBlob((blob) => resolve(blob), 'image/png');
   });
 }
 
-export function sceneToPngDataUrl(scene, { width, height, background, maxSize = 360 }) {
-  const scale = Math.min(1, maxSize / Math.max(width, height));
-  const canvas = drawBoardToCanvas(scene, { width, height, background, scale });
+export function sceneToPngDataUrl(scene, { width, height, background, maxSize = 360, bounds = null }) {
+  const area = bounds ?? { x: 0, y: 0, w: width, h: height };
+  const scale = Math.min(1, maxSize / Math.max(1, area.w, area.h));
+  const canvas = drawBoardToCanvas(scene, { width: area.w, height: area.h, background, scale, bounds: area });
   // JPEG keeps thumbnails small enough for SQLite and the API.
   return canvas.toDataURL('image/jpeg', 0.72);
 }
@@ -656,6 +877,8 @@ const TYPE_LABELS = {
     arrow: 'flèche',
     text: 'texte',
     note: 'note adhésive',
+    frame: 'planche (frame)',
+    image: 'image',
   },
   en: {
     stroke: 'pen stroke',
@@ -666,6 +889,8 @@ const TYPE_LABELS = {
     arrow: 'arrow',
     text: 'text',
     note: 'sticky note',
+    frame: 'frame (artboard)',
+    image: 'image',
   },
 };
 
@@ -750,14 +975,15 @@ export function buildAiPrompt(design, lang = 'fr') {
 function sanitizeElement(raw) {
   if (!raw || typeof raw !== 'object') return null;
   if (!ELEMENT_TYPES.includes(raw.type)) return null;
-  const color = validColor(raw.color, null);
+  const isFrame = raw.type === 'frame';
+  const color = validColor(raw.color, isFrame ? '#3b3b44' : null);
   if (!color) return null;
   const base = {
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 64) : newId(),
     type: raw.type,
     color,
     strokeWidth: clamp(finiteNumber(raw.strokeWidth, 4), 0.5, 120),
-    opacity: clamp(finiteNumber(raw.opacity, 1), 0.05, 1),
+    opacity: clamp(finiteNumber(raw.opacity, 0.05), 0.05, 1),
     ...(typeof raw.groupId === 'string' && raw.groupId.trim()
       ? { groupId: raw.groupId.trim().slice(0, 64) }
       : {}),
@@ -767,7 +993,30 @@ function sanitizeElement(raw) {
     ...(typeof raw.flowTo === 'string' && raw.flowTo.trim()
       ? { flowTo: raw.flowTo.trim().slice(0, 64) }
       : {}),
+    ...(typeof raw.frameId === 'string' && raw.frameId.trim() && !isFrame
+      ? { frameId: raw.frameId.trim().slice(0, 64) }
+      : {}),
+    ...(raw.hidden === true ? { hidden: true } : {}),
+    ...(raw.locked === true ? { locked: true } : {}),
+    ...(typeof raw.name === 'string' && raw.name.trim() ? { name: raw.name.trim().slice(0, 80) } : {}),
+    ...(Number.isFinite(raw.radius) && raw.radius > 0 ? { radius: clamp(raw.radius, 0, 400) } : {}),
+    ...(TEXT_ALIGNS.includes(raw.textAlign) ? { textAlign: raw.textAlign } : {}),
+    ...(Number.isFinite(raw.fontWeight) ? { fontWeight: clamp(Math.round(raw.fontWeight / 100) * 100, 100, 900) } : {}),
+    ...(Number.isFinite(raw.lineHeight) ? { lineHeight: clamp(raw.lineHeight, 0.8, 3) } : {}),
   };
+  if (isFrame) {
+    return {
+      ...base,
+      x: clamp(finiteNumber(raw.x), -100000, 100000),
+      y: clamp(finiteNumber(raw.y), -100000, 100000),
+      w: clamp(finiteNumber(raw.w, 800), 20, 100000),
+      h: clamp(finiteNumber(raw.h, 600), 20, 100000),
+      fill: validColor(raw.fill, '#0e0e10'),
+      color,
+      name: typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim().slice(0, 80) : '',
+      ...(raw.clip === false ? { clip: false } : {}),
+    };
+  }
   if (raw.type === 'stroke' || raw.type === 'highlighter') {
     if (!Array.isArray(raw.points)) return null;
     const points = [];
@@ -784,6 +1033,18 @@ function sanitizeElement(raw) {
     }
     if (points.length < 2) return null;
     return { ...base, points, pressure: clamp(finiteNumber(raw.pressure, 0.5), 0, 1) };
+  }
+  if (raw.type === 'image') {
+    if (typeof raw.src !== 'string' || raw.src.length > MAX_IMAGE_SRC || !IMAGE_SRC_RE.test(raw.src)) return null;
+    return {
+      ...base,
+      x: clamp(finiteNumber(raw.x), -100000, 100000),
+      y: clamp(finiteNumber(raw.y), -100000, 100000),
+      w: clamp(finiteNumber(raw.w, 400), 8, 100000),
+      h: clamp(finiteNumber(raw.h, 300), 8, 100000),
+      src: raw.src,
+      strokeWidth: clamp(finiteNumber(raw.strokeWidth, 0.5), 0.5, 120),
+    };
   }
   if (raw.type === 'text') {
     const text = typeof raw.text === 'string' ? raw.text.slice(0, 4000) : '';

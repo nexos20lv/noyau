@@ -1,33 +1,46 @@
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useRef } from 'react';
 import {
+  boundsIntersect,
   clamp,
   drawElement,
+  elementBounds,
   elementsBounds,
-  groupElements,
-  hitTestScene,
+  ensureImagesLoaded,
+  hitTestElement,
   newId,
-  resizeElement,
-  resizeGroup,
+  renderFrames,
   snapMove,
   translateElement,
 } from '../lib/design.js';
+import {
+  expandGroups,
+  frameAtPoint,
+  moveBases,
+  resizeElementsByHandle,
+  sceneBounds,
+  selectionElements,
+} from '../lib/designFrames.js';
 
 const ACCENT = '#8957e5';
 const MIN_SCALE = 0.08;
 const MAX_SCALE = 8;
+const HANDLE_SIZE = 8;
+const HANDLE_HIT = 10;
+const HANDLE_CURSORS = {
+  nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize',
+  n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize',
+};
 
-function drawGrid(ctx, width, height, scale) {
-  const step = 40;
-  if (step * scale < 12) return;
-  ctx.save();
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
-  const size = 1 / scale;
-  for (let x = step; x < width; x += step) {
-    for (let y = step; y < height; y += step) {
-      ctx.fillRect(x - size / 2, y - size / 2, size, size);
-    }
-  }
-  ctx.restore();
+function handlePositions(b, scale, tx, ty) {
+  const x = b.x * scale + tx;
+  const y = b.y * scale + ty;
+  const w = b.w * scale;
+  const h = b.h * scale;
+  return {
+    nw: [x, y], n: [x + w / 2, y], ne: [x + w, y],
+    e: [x + w, y + h / 2], se: [x + w, y + h], s: [x + w / 2, y + h],
+    sw: [x, y + h], w: [x, y + h / 2],
+  };
 }
 
 function averagePressure(points) {
@@ -43,6 +56,32 @@ function averagePressure(points) {
   return count ? clamp(total / count, 0, 1) : 0.5;
 }
 
+/** Topmost visible, unlocked element under a world point (root elements above frames, children above their frame). */
+function hitTestAt(elements, point, tolerance) {
+  const frames = elements.filter((el) => el.type === 'frame');
+  const frameIds = new Set(frames.map((frame) => frame.id));
+  for (let i = elements.length - 1; i >= 0; i -= 1) {
+    const el = elements[i];
+    if (el.type === 'frame' || el.hidden || el.locked) continue;
+    if (el.frameId && frameIds.has(el.frameId)) continue;
+    if (hitTestElement(el, point, tolerance)) return el;
+  }
+  for (let f = frames.length - 1; f >= 0; f -= 1) {
+    const frame = frames[f];
+    if (frame.hidden) continue;
+    const b = elementBounds(frame);
+    const [px, py] = point;
+    if (px < b.x || px > b.x + b.w || py < b.y || py > b.y + b.h) continue;
+    for (let i = elements.length - 1; i >= 0; i -= 1) {
+      const el = elements[i];
+      if (el.type === 'frame' || el.hidden || el.locked || el.frameId !== frame.id) continue;
+      if (hitTestElement(el, point, tolerance)) return el;
+    }
+    if (!frame.locked && hitTestElement(frame, point, 0)) return frame;
+  }
+  return null;
+}
+
 const DesignCanvas = forwardRef(function DesignCanvas({
   design,
   elements,
@@ -51,12 +90,15 @@ const DesignCanvas = forwardRef(function DesignCanvas({
   strokeWidth,
   fontSize,
   noteFill,
-  selectedId,
-  onSelect,
+  selectedIds,
+  onSelectionChange,
   onCommit,
   onRequestText,
+  onRequestEdit,
+  onMoveEnd,
   onScaleChange,
   flows,
+  frameLabel,
 }, ref) {
   const stageRef = useRef(null);
   const canvasRef = useRef(null);
@@ -67,7 +109,9 @@ const DesignCanvas = forwardRef(function DesignCanvas({
   const pointersRef = useRef(new Map());
   const penActiveRef = useRef(new Set());
   const fitDoneRef = useRef(false);
-  const selectedRef = useRef(selectedId);
+  const selectedRef = useRef(selectedIds);
+  const labelRectsRef = useRef([]);
+  const lastClickRef = useRef({ time: 0, id: null });
   const onScaleChangeRef = useRef(onScaleChange);
   onScaleChangeRef.current = onScaleChange;
 
@@ -79,14 +123,17 @@ const DesignCanvas = forwardRef(function DesignCanvas({
     strokeWidth,
     fontSize,
     noteFill,
-    selectedId,
-    onSelect,
+    selectedIds,
+    onSelectionChange,
     onCommit,
     onRequestText,
+    onRequestEdit,
+    onMoveEnd,
     flows,
+    frameLabel,
   };
   elementsRef.current = elements;
-  selectedRef.current = selectedId;
+  selectedRef.current = selectedIds;
 
   const emitScale = useCallback(() => {
     onScaleChangeRef.current?.(viewRef.current.scale);
@@ -108,40 +155,104 @@ const DesignCanvas = forwardRef(function DesignCanvas({
     }
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    const { design: board, selectedId: currentSelected } = propsRef.current;
+    const {
+      design: board,
+      selectedIds: currentSelectedIds,
+      tool: currentTool,
+      flows: currentFlows,
+      frameLabel: labelFor,
+    } = propsRef.current;
+    const elList = elementsRef.current;
     const view = viewRef.current;
+    const gesture = gestureRef.current;
+    const hasFrames = elList.some((el) => el.type === 'frame');
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     ctx.fillStyle = '#0a0a0c';
     ctx.fillRect(0, 0, cssW, cssH);
 
+    // Background dot grid (screen space): board area in legacy mode, whole viewport with frames.
+    ctx.save();
+    if (hasFrames) {
+      const step = 40;
+      if (step * view.scale >= 14) {
+        const startX = Math.floor(-view.tx / view.scale / step) * step;
+        const startY = Math.floor(-view.ty / view.scale / step) * step;
+        const endX = startX + (cssW / view.scale) + step;
+        const endY = startY + (cssH / view.scale) + step;
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.09)';
+        for (let x = startX; x < endX; x += step) {
+          for (let y = startY; y < endY; y += step) {
+            const sx = x * view.scale + view.tx;
+            const sy = y * view.scale + view.ty;
+            ctx.fillRect(sx - 1, sy - 1, 2, 2);
+          }
+        }
+      }
+    }
+    ctx.restore();
+
+    const previewElements = gesture?.mode === 'resize' && gesture.previewAll ? gesture.previewAll : elList;
+    const movedPreview = new Map((gesture?.mode === 'move' ? gesture.previews : []).map((item) => [item.id, item]));
+
     ctx.save();
     ctx.translate(view.tx, view.ty);
     ctx.scale(view.scale, view.scale);
-    // Board shadow and background.
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
-    ctx.fillRect(6 / view.scale, 6 / view.scale, board.width, board.height);
-    ctx.fillStyle = board.background;
-    ctx.fillRect(0, 0, board.width, board.height);
-    drawGrid(ctx, board.width, board.height, view.scale);
-
-    const gesture = gestureRef.current;
-    const hidden = gesture?.mode === 'erase' ? gesture.hidden : null;
-    const previewMap = new Map((gesture?.previews ?? []).map((item) => [item.id, item]));
-    for (const el of elementsRef.current) {
-      if (hidden?.has(el.id)) continue;
-      drawElement(ctx, previewMap.get(el.id) ?? el);
+    if (hasFrames) {
+      const frameIds = new Set(elList.filter((el) => el.type === 'frame').map((el) => el.id));
+      const frames = previewElements.filter((el) => el.type === 'frame');
+      for (const frame of frames) {
+        if (frame.hidden) continue;
+        renderFrames(ctx, [frame, ...previewElements.filter((el) => el.type !== 'frame' && el.frameId === frame.id)]);
+      }
+      const rootIds = new Set(previewElements.filter((el) => el.type === 'frame').map((el) => el.id));
+      for (const el of previewElements) {
+        if (el.type === 'frame' || el.hidden) continue;
+        if (el.frameId && (frameIds.has(el.frameId) || rootIds.has(el.frameId))) continue;
+        drawElement(ctx, movedPreview.get(el.id) ?? el);
+      }
+    } else {
+      // Legacy single board.
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.45)';
+      ctx.fillRect(6 / view.scale, 6 / view.scale, board.width, board.height);
+      ctx.fillStyle = board.background;
+      ctx.fillRect(0, 0, board.width, board.height);
+      ctx.save();
+      const gridStep = 40;
+      if (gridStep * view.scale >= 12) {
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.07)';
+        const size = 1 / view.scale;
+        for (let x = gridStep; x < board.width; x += gridStep) {
+          for (let y = gridStep; y < board.height; y += gridStep) {
+            ctx.fillRect(x - size / 2, y - size / 2, size, size);
+          }
+        }
+      }
+      ctx.restore();
+      for (const el of previewElements) {
+        if (el.hidden) continue;
+        drawElement(ctx, movedPreview.get(el.id) ?? el);
+      }
     }
-    if (gesture?.draft) {
-      const draft = gesture.draft;
+
+    const draftGesture = gesture;
+    if (draftGesture?.draft) {
+      const draft = draftGesture.draft;
       if (draft.type === 'stroke' || draft.type === 'highlighter') {
         const avg = averagePressure(draft.points);
-        drawElement(ctx, { ...draft, pressure: draft.pressure ?? avg, points: draft.points.length === 1 ? [draft.points[0], [draft.points[0][0] + 0.01, draft.points[0][1]]] : draft.points });
+        drawElement(ctx, {
+          ...draft,
+          pressure: draft.pressure ?? avg,
+          points: draft.points.length === 1
+            ? [draft.points[0], [draft.points[0][0] + 0.01, draft.points[0][1]]]
+            : draft.points,
+        });
       } else {
         drawElement(ctx, draft);
       }
     }
+
     // Flow connectors between a hotspot and its target screen.
-    for (const flow of propsRef.current.flows ?? []) {
+    for (const flow of currentFlows ?? []) {
       const lw = 2 / view.scale;
       ctx.save();
       ctx.strokeStyle = 'rgba(137, 87, 229, 0.85)';
@@ -168,7 +279,33 @@ const DesignCanvas = forwardRef(function DesignCanvas({
     }
     ctx.restore();
 
-    // Magnetic alignment guides in screen space while moving a block.
+    // Frame name labels above each frame (screen space, editor only).
+    const labels = [];
+    if (hasFrames) {
+      const frames = previewElements.filter((el) => el.type === 'frame' && !el.hidden);
+      ctx.save();
+      ctx.font = '600 11px "Archivo Variable", Archivo, ui-sans-serif, system-ui, sans-serif';
+      ctx.textBaseline = 'alphabetic';
+      frames.forEach((frame, index) => {
+        const b = elementBounds(frame);
+        const sx = b.x * view.scale + view.tx;
+        const sy = b.y * view.scale + view.ty;
+        if (sx > cssW || sy > cssH || sx + b.w * view.scale < 0 || sy + b.h * view.scale < 0) return;
+        const name = labelFor?.(frame, index) ?? (frame.name || `Frame ${index + 1}`);
+        const isSelected = currentSelectedIds.includes(frame.id);
+        const width = Math.min(260, Math.max(36, ctx.measureText(name).width + 12));
+        const rect = { id: frame.id, x: sx, y: sy - 24, w: width, h: 20 };
+        labels.push(rect);
+        ctx.fillStyle = isSelected ? ACCENT : 'rgba(10, 10, 12, 0.72)';
+        ctx.fillRect(rect.x, rect.y, rect.w, rect.h);
+        ctx.fillStyle = isSelected ? '#ffffff' : '#c9c9d1';
+        ctx.fillText(name, rect.x + 6, rect.y + 14);
+      });
+      ctx.restore();
+    }
+    labelRectsRef.current = labels;
+
+    // Magnetic alignment guides while moving.
     const guides = gesture?.guides;
     if (guides && (guides.x.length || guides.y.length)) {
       ctx.save();
@@ -192,12 +329,28 @@ const DesignCanvas = forwardRef(function DesignCanvas({
       ctx.restore();
     }
 
-    // Selection frame in screen space (covers the whole group when the element belongs to one).
-    if (currentSelected && propsRef.current.tool === 'select' && !gesture?.draft) {
-      const group = groupElements(elementsRef.current, currentSelected);
-      const shownList = group.map((el) => previewMap.get(el.id) ?? el);
-      if (shownList.length) {
-        const b = elementsBounds(shownList);
+    // Marquee rectangle.
+    if (gesture?.mode === 'marquee' && gesture.moved) {
+      const x = Math.min(gesture.startScreen[0], gesture.currentScreen[0]);
+      const y = Math.min(gesture.startScreen[1], gesture.currentScreen[1]);
+      const w = Math.abs(gesture.currentScreen[0] - gesture.startScreen[0]);
+      const h = Math.abs(gesture.currentScreen[1] - gesture.startScreen[1]);
+      ctx.save();
+      ctx.fillStyle = 'rgba(137, 87, 229, 0.12)';
+      ctx.strokeStyle = ACCENT;
+      ctx.lineWidth = 1;
+      ctx.fillRect(x, y, w, h);
+      ctx.strokeRect(Math.round(x) + 0.5, Math.round(y) + 0.5, Math.round(w), Math.round(h));
+      ctx.restore();
+    }
+
+    // Selection outlines and transform handles.
+    if (currentSelectedIds.length && currentTool === 'select' && !gesture?.draft && gesture?.mode !== 'marquee') {
+      const selectedEls = selectionElements(previewElements, currentSelectedIds)
+        .map((el) => movedPreview.get(el.id) ?? el)
+        .filter((el) => !el.hidden);
+      if (selectedEls.length) {
+        const b = elementsBounds(selectedEls);
         const sx = b.x * view.scale + view.tx;
         const sy = b.y * view.scale + view.ty;
         const sw = b.w * view.scale;
@@ -205,17 +358,34 @@ const DesignCanvas = forwardRef(function DesignCanvas({
         ctx.save();
         ctx.strokeStyle = ACCENT;
         ctx.lineWidth = 1.5;
+        if (selectedEls.length > 1) {
+          for (const el of selectedEls) {
+            const eb = elementBounds(el);
+            ctx.strokeStyle = 'rgba(137, 87, 229, 0.55)';
+            ctx.lineWidth = 1;
+            ctx.strokeRect(
+              Math.round(eb.x * view.scale + view.tx) + 0.5,
+              Math.round(eb.y * view.scale + view.ty) + 0.5,
+              Math.round(eb.w * view.scale),
+              Math.round(eb.h * view.scale),
+            );
+          }
+          ctx.strokeStyle = ACCENT;
+          ctx.lineWidth = 1.5;
+        }
         ctx.setLineDash([5, 4]);
         ctx.strokeRect(sx - 1, sy - 1, sw + 2, sh + 2);
         ctx.setLineDash([]);
-        const handle = 10;
-        const hx = sx + sw - handle / 2;
-        const hy = sy + sh - handle / 2;
-        ctx.fillStyle = ACCENT;
-        ctx.fillRect(hx, hy, handle, handle);
-        ctx.strokeStyle = '#0e0e10';
-        ctx.lineWidth = 2;
-        ctx.strokeRect(hx, hy, handle, handle);
+        if (gesture?.mode !== 'move') {
+          const points = handlePositions(b, view.scale, view.tx, view.ty);
+          ctx.fillStyle = '#ffffff';
+          ctx.strokeStyle = ACCENT;
+          ctx.lineWidth = 1.5;
+          for (const [hx, hy] of Object.values(points)) {
+            ctx.fillRect(hx - HANDLE_SIZE / 2, hy - HANDLE_SIZE / 2, HANDLE_SIZE, HANDLE_SIZE);
+            ctx.strokeRect(hx - HANDLE_SIZE / 2, hy - HANDLE_SIZE / 2, HANDLE_SIZE, HANDLE_SIZE);
+          }
+        }
         ctx.restore();
       }
     }
@@ -227,24 +397,27 @@ const DesignCanvas = forwardRef(function DesignCanvas({
     draw();
   }, [draw, emitScale]);
 
-  const fit = useCallback((animate = false) => {
-    void animate;
+  const fitToBounds = useCallback((bounds, maxFitScale = MAX_SCALE) => {
     const stage = stageRef.current;
-    const { design: board } = propsRef.current;
-    if (!stage) return;
+    if (!stage || !bounds || !bounds.w || !bounds.h) return;
     const rect = stage.getBoundingClientRect();
-    const padding = Math.min(48, Math.max(16, Math.min(rect.width, rect.height) * 0.05));
+    const padding = Math.min(64, Math.max(16, Math.min(rect.width, rect.height) * 0.06));
     const scale = clamp(
-      Math.min((rect.width - padding * 2) / board.width, (rect.height - padding * 2) / board.height),
+      Math.min((rect.width - padding * 2) / bounds.w, (rect.height - padding * 2) / bounds.h),
       MIN_SCALE,
-      MAX_SCALE,
+      maxFitScale,
     );
     updateView({
       scale,
-      tx: (rect.width - board.width * scale) / 2,
-      ty: (rect.height - board.height * scale) / 2,
+      tx: rect.width / 2 - (bounds.x + bounds.w / 2) * scale,
+      ty: rect.height / 2 - (bounds.y + bounds.h / 2) * scale,
     });
   }, [updateView]);
+
+  const fit = useCallback((maxFitScale = MAX_SCALE) => {
+    const { design: board, elements: current } = propsRef.current;
+    fitToBounds(sceneBounds(current, board), maxFitScale);
+  }, [fitToBounds]);
 
   const zoomAt = useCallback((screenX, screenY, factor) => {
     const view = viewRef.current;
@@ -259,7 +432,8 @@ const DesignCanvas = forwardRef(function DesignCanvas({
   }, [updateView]);
 
   useImperativeHandle(ref, () => ({
-    fit: () => fit(),
+    fit: (maxScale) => fit(maxScale),
+    focusBounds: (bounds, maxScale = 2) => fitToBounds(bounds, maxScale),
     zoomIn: () => {
       const rect = stageRef.current?.getBoundingClientRect();
       if (rect) zoomAt(rect.width / 2, rect.height / 2, 1.25);
@@ -271,12 +445,11 @@ const DesignCanvas = forwardRef(function DesignCanvas({
     getViewCenter: () => {
       const rect = stageRef.current?.getBoundingClientRect();
       const view = viewRef.current;
-      if (!rect) return [viewRef.current.tx ? -view.tx / view.scale : 800, 500];
-      const sx = rect.width / 2;
-      const sy = rect.height / 2;
-      return [(sx - view.tx) / view.scale, (sy - view.ty) / view.scale];
+      if (!rect) return [800, 500];
+      return [(rect.width / 2 - view.tx) / view.scale, (rect.height / 2 - view.ty) / view.scale];
     },
-  }), [fit, zoomAt]);
+    zoomToFit: () => fit(),
+  }), [fit, fitToBounds, zoomAt]);
 
   useEffect(() => {
     fitDoneRef.current = false;
@@ -291,9 +464,27 @@ const DesignCanvas = forwardRef(function DesignCanvas({
     }
   }, [design.id, fit]);
 
+  // Moving from a legacy board to a frames document (or back) resets the framing.
+  const hasFrames = elements.some((el) => el.type === 'frame');
+  const hadFramesRef = useRef(hasFrames);
+  useEffect(() => {
+    if (hadFramesRef.current !== hasFrames) {
+      hadFramesRef.current = hasFrames;
+      window.setTimeout(() => fit(), 40);
+    }
+  }, [hasFrames, fit]);
+
   useEffect(() => {
     draw();
-  }, [elements, selectedId, tool, draw]);
+  }, [elements, selectedIds, tool, draw]);
+
+  useEffect(() => {
+    let cancelled = false;
+    ensureImagesLoaded(elements).then(() => {
+      if (!cancelled) draw();
+    });
+    return () => { cancelled = true; };
+  }, [elements, draw]);
 
   useEffect(() => {
     const stage = stageRef.current;
@@ -339,8 +530,12 @@ const DesignCanvas = forwardRef(function DesignCanvas({
     return [(sx - view.tx) / view.scale, (sy - view.ty) / view.scale];
   };
 
-  const commitElements = (next, selectId) => {
-    propsRef.current.onCommit(next, { selectId });
+  const commitElements = (next, selectIds) => {
+    propsRef.current.onCommit(next, { selectIds });
+  };
+
+  const selectMany = (ids) => {
+    propsRef.current.onSelectionChange(ids);
   };
 
   const handlePointerDown = (event) => {
@@ -349,7 +544,6 @@ const DesignCanvas = forwardRef(function DesignCanvas({
     if (event.pointerType === 'pen') {
       penActiveRef.current.add(event.pointerId);
     } else if (event.pointerType === 'touch' && penActiveRef.current.size > 0) {
-      // Palm rejection: a finger touching while the pencil is down is ignored.
       return;
     }
     const { sx, sy } = toCanvasPoint(event);
@@ -364,7 +558,7 @@ const DesignCanvas = forwardRef(function DesignCanvas({
     if (pointers.length === 2 && pointers.every(([, p]) => p.type === 'touch')) {
       const [[, a], [, b]] = pointers;
       const view = viewRef.current;
-      if (gestureRef.current?.mode === 'draw') gestureRef.current = null;
+      if (gestureRef.current?.mode === 'draw' || gestureRef.current?.mode === 'shape') gestureRef.current = null;
       gestureRef.current = {
         mode: 'pinch',
         startDistance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)),
@@ -375,7 +569,12 @@ const DesignCanvas = forwardRef(function DesignCanvas({
     }
     if (pointers.length > 1) return;
 
-    const { tool: activeTool, elements: current, selectedId: currentSelected } = propsRef.current;
+    const {
+      tool: activeTool,
+      elements: current,
+      selectedIds: currentSelected,
+      onRequestEdit: requestEdit,
+    } = propsRef.current;
     const [wx, wy] = toWorld(sx, sy);
 
     if (activeTool === 'pan') {
@@ -384,33 +583,89 @@ const DesignCanvas = forwardRef(function DesignCanvas({
     }
 
     if (activeTool === 'select') {
-      const selectedGroup = currentSelected ? groupElements(current, currentSelected) : [];
-      if (selectedGroup.length) {
-        const b = elementsBounds(selectedGroup);
-        const view = viewRef.current;
-        const hx = (b.x + b.w) * view.scale + view.tx;
-        const hy = (b.y + b.h) * view.scale + view.ty;
-        if (Math.abs(sx - hx) <= 18 && Math.abs(sy - hy) <= 18) {
-          gestureRef.current = { mode: 'resize', bases: selectedGroup, startWorld: [wx, wy], previews: selectedGroup, moved: false };
-          return;
+      const view = viewRef.current;
+      // 1. Frame labels.
+      const label = labelRectsRef.current.find((item) => sx >= item.x && sx <= item.x + item.w && sy >= item.y && sy <= item.y + item.h);
+      if (label) {
+        const nextSelection = event.shiftKey
+          ? (currentSelected.includes(label.id) ? currentSelected.filter((id) => id !== label.id) : [...currentSelected, label.id])
+          : [label.id];
+        selectMany(nextSelection);
+        if (nextSelection.includes(label.id)) {
+          const bases = moveBases(current, nextSelection);
+          gestureRef.current = { mode: 'move', bases, startWorld: [wx, wy], previews: bases, moved: false, selectionIds: nextSelection };
+        }
+        return;
+      }
+      // 2. Resize handles of the current selection.
+      const currentSel = selectionElements(current, currentSelected).filter((el) => !el.hidden);
+      if (currentSel.length) {
+        const b = elementsBounds(currentSel);
+        const points = handlePositions(b, view.scale, view.tx, view.ty);
+        for (const [key, [hx, hy]] of Object.entries(points)) {
+          if (Math.abs(sx - hx) <= HANDLE_HIT && Math.abs(sy - hy) <= HANDLE_HIT) {
+            const bases = selectionElements(current, currentSelected);
+            gestureRef.current = {
+              mode: 'resize',
+              handle: key,
+              bases,
+              startWorld: [wx, wy],
+              previews: bases,
+              previewAll: current,
+              moved: false,
+              selectionIds: currentSelected,
+            };
+            return;
+          }
         }
       }
-      const tolerance = 8 / viewRef.current.scale;
-      const hit = hitTestScene(current, [wx, wy], tolerance);
+      // 3. Element under the pointer.
+      const tolerance = 8 / view.scale;
+      const hit = hitTestAt(current, [wx, wy], tolerance);
       if (hit) {
-        propsRef.current.onSelect(hit.id);
-        const hitGroup = groupElements(current, hit.id);
-        gestureRef.current = { mode: 'move', bases: hitGroup, startWorld: [wx, wy], previews: hitGroup, moved: false };
-      } else {
-        propsRef.current.onSelect(null);
-        gestureRef.current = null;
+        const now = Date.now();
+        const last = lastClickRef.current;
+        if (now - last.time < 350 && last.id === hit.id && (hit.type === 'text' || hit.type === 'note')) {
+          lastClickRef.current = { time: 0, id: null };
+          requestEdit?.(hit);
+          gestureRef.current = null;
+          return;
+        }
+        lastClickRef.current = { time: now, id: hit.id };
+        const groupIds = [...expandGroups(current, [hit.id])];
+        if (event.shiftKey) {
+          const already = groupIds.every((id) => currentSelected.includes(id));
+          const nextSelection = already
+            ? currentSelected.filter((id) => !groupIds.includes(id))
+            : [...new Set([...currentSelected, ...groupIds])];
+          selectMany(nextSelection);
+          gestureRef.current = null;
+          return;
+        }
+        const already = groupIds.every((id) => currentSelected.includes(id));
+        const nextSelection = already ? currentSelected : groupIds;
+        if (!already) selectMany(nextSelection);
+        const bases = moveBases(current, nextSelection);
+        gestureRef.current = { mode: 'move', bases, startWorld: [wx, wy], previews: bases, moved: false, selectionIds: nextSelection };
+        return;
       }
+      // 4. Empty canvas: marquee selection.
+      const baseIds = event.shiftKey ? currentSelected : [];
+      if (!event.shiftKey && currentSelected.length) selectMany([]);
+      gestureRef.current = {
+        mode: 'marquee',
+        startScreen: [sx, sy],
+        currentScreen: [sx, sy],
+        startWorld: [wx, wy],
+        baseIds,
+        moved: false,
+      };
       return;
     }
 
     if (activeTool === 'eraser') {
       const tolerance = 10 / viewRef.current.scale;
-      const hit = hitTestScene(current, [wx, wy], tolerance);
+      const hit = hitTestAt(current, [wx, wy], tolerance);
       const hidden = new Set();
       if (hit) hidden.add(hit.id);
       gestureRef.current = { mode: 'erase', hidden, changed: Boolean(hit) };
@@ -420,6 +675,7 @@ const DesignCanvas = forwardRef(function DesignCanvas({
 
     if (activeTool === 'pen' || activeTool === 'highlighter') {
       const pressure = event.pressure && event.pressure > 0 ? clamp(event.pressure, 0.05, 1) : 0.5;
+      const owner = frameAtPoint(current, [wx, wy]);
       const draft = {
         id: newId(),
         type: activeTool === 'pen' ? 'stroke' : 'highlighter',
@@ -428,6 +684,7 @@ const DesignCanvas = forwardRef(function DesignCanvas({
         opacity: activeTool === 'highlighter' ? 0.32 : 1,
         pressure,
         points: [[wx, wy, pressure]],
+        ...(owner ? { frameId: owner.id } : {}),
       };
       gestureRef.current = { mode: 'draw', draft, lastWorld: [wx, wy], moved: false };
       draw();
@@ -435,6 +692,7 @@ const DesignCanvas = forwardRef(function DesignCanvas({
     }
 
     if (activeTool === 'rect' || activeTool === 'ellipse' || activeTool === 'line' || activeTool === 'arrow') {
+      const owner = frameAtPoint(current, [wx, wy]);
       const draft = {
         id: newId(),
         type: activeTool,
@@ -445,8 +703,28 @@ const DesignCanvas = forwardRef(function DesignCanvas({
         y: wy,
         w: 0,
         h: 0,
+        ...(owner ? { frameId: owner.id } : {}),
       };
       gestureRef.current = { mode: 'shape', draft, startWorld: [wx, wy], moved: false };
+      draw();
+      return;
+    }
+
+    if (activeTool === 'frame') {
+      const draft = {
+        id: newId(),
+        type: 'frame',
+            x: wx,
+        y: wy,
+        w: 0,
+        h: 0,
+        fill: '#0e0e10',
+        color: '#3b3b44',
+        strokeWidth: 1,
+        opacity: 1,
+        radius: 0,
+      };
+      gestureRef.current = { mode: 'frame', draft, startWorld: [wx, wy], moved: false };
       draw();
       return;
     }
@@ -496,6 +774,8 @@ const DesignCanvas = forwardRef(function DesignCanvas({
     }
 
     const [wx, wy] = toWorld(sx, sy);
+    const current = elementsRef.current;
+    const { design: board } = propsRef.current;
 
     if (gesture.mode === 'draw') {
       const events = typeof event.nativeEvent.getCoalescedEvents === 'function'
@@ -515,7 +795,7 @@ const DesignCanvas = forwardRef(function DesignCanvas({
       return;
     }
 
-    if (gesture.mode === 'shape') {
+    if (gesture.mode === 'shape' || gesture.mode === 'frame') {
       let w = wx - gesture.startWorld[0];
       let h = wy - gesture.startWorld[1];
       if (event.shiftKey) {
@@ -529,6 +809,13 @@ const DesignCanvas = forwardRef(function DesignCanvas({
       return;
     }
 
+    if (gesture.mode === 'marquee') {
+      gesture.currentScreen = [sx, sy];
+      if (Math.hypot(sx - gesture.startScreen[0], sy - gesture.startScreen[1]) > 3) gesture.moved = true;
+      draw();
+      return;
+    }
+
     if (gesture.mode === 'move') {
       const dx = wx - gesture.startWorld[0];
       const dy = wy - gesture.startWorld[1];
@@ -538,11 +825,11 @@ const DesignCanvas = forwardRef(function DesignCanvas({
       const snap = event.altKey
         ? null
         : snapMove(
-          elementsRef.current,
+          current,
           gesture.bases,
           dx,
           dy,
-          { w: propsRef.current.design.width, h: propsRef.current.design.height },
+          sceneBounds(current, board),
           8 / view.scale,
         );
       if (snap) {
@@ -561,9 +848,13 @@ const DesignCanvas = forwardRef(function DesignCanvas({
       const dx = wx - gesture.startWorld[0];
       const dy = wy - gesture.startWorld[1];
       gesture.moved = true;
-      gesture.previews = gesture.bases.length === 1
-        ? [resizeElement(gesture.bases[0], dx, dy, 12 / view.scale)]
-        : resizeGroup(gesture.bases, dx, dy, 12 / view.scale);
+      const next = resizeElementsByHandle(current, gesture.selectionIds, gesture.handle, dx, dy, {
+        keepRatio: event.shiftKey,
+        minSize: 8 / view.scale,
+      });
+      gesture.previewAll = next;
+      const baseIds = new Set(gesture.bases.map((el) => el.id));
+      gesture.previews = next.filter((el) => baseIds.has(el.id));
       draw();
       return;
     }
@@ -574,13 +865,13 @@ const DesignCanvas = forwardRef(function DesignCanvas({
       for (const item of event.nativeEvent.getCoalescedEvents?.() ?? []) {
         const rect = canvasRef.current.getBoundingClientRect();
         const [cx, cy] = toWorld(item.clientX - rect.left, item.clientY - rect.top);
-        const hit = hitTestScene(elementsRef.current, [cx, cy], tolerance);
+        const hit = hitTestAt(elementsRef.current, [cx, cy], tolerance);
         if (hit && !gesture.hidden.has(hit.id)) {
           gesture.hidden.add(hit.id);
           changed = true;
         }
       }
-      const hit = hitTestScene(elementsRef.current, [wx, wy], tolerance);
+      const hit = hitTestAt(elementsRef.current, [wx, wy], tolerance);
       if (hit && !gesture.hidden.has(hit.id)) {
         gesture.hidden.add(hit.id);
         changed = true;
@@ -598,13 +889,14 @@ const DesignCanvas = forwardRef(function DesignCanvas({
     const gesture = gestureRef.current;
     if (!gesture) return;
     if (event.type === 'pointercancel') {
-      if (gesture.mode === 'draw' || gesture.mode === 'shape') {
+      if (gesture.mode === 'draw' || gesture.mode === 'shape' || gesture.mode === 'frame' || gesture.mode === 'marquee') {
         gestureRef.current = null;
         draw();
       }
       return;
     }
     const current = elementsRef.current;
+    const { design: board } = propsRef.current;
     if (gesture.mode === 'pinch') {
       if ([...pointersRef.current.values()].filter((p) => p.type === 'touch').length < 2) gestureRef.current = null;
       return;
@@ -618,18 +910,39 @@ const DesignCanvas = forwardRef(function DesignCanvas({
       if (el.points.length === 1) el.points.push([el.points[0][0] + 0.05, el.points[0][1] + 0.05]);
       const final = { ...el, pressure: averagePressure(el.points) };
       gestureRef.current = null;
-      commitElements([...current, final], final.id);
+      commitElements([...current, final], [final.id]);
       return;
     }
     if (gesture.mode === 'shape') {
-      const el = gesture.draft;
+      let el = gesture.draft;
       if (!gesture.moved || (Math.abs(el.w) < 4 && Math.abs(el.h) < 4)) {
         gestureRef.current = null;
         draw();
         return;
       }
+      // Rectangles and ellipses stay positive even when drawn right-to-left.
+      if (el.type === 'rect' || el.type === 'ellipse') {
+        el = {
+          ...el,
+          ...(el.w < 0 ? { x: el.x + el.w, w: -el.w } : {}),
+          ...(el.h < 0 ? { y: el.y + el.h, h: -el.h } : {}),
+        };
+      }
       gestureRef.current = null;
-      commitElements([...current, el], el.id);
+      commitElements([...current, el], [el.id]);
+      return;
+    }
+    if (gesture.mode === 'frame') {
+      let el = gesture.draft;
+      if (!gesture.moved || Math.abs(el.w) < 40 || Math.abs(el.h) < 40) {
+        // Simple click: create a default frame at the click point.
+        el = { ...el, x: gesture.startWorld[0], y: gesture.startWorld[1], w: 800, h: 600 };
+      } else {
+        if (el.w < 0) el = { ...el, x: el.x + el.w, w: Math.abs(el.w) };
+        if (el.h < 0) el = { ...el, y: el.y + el.h, h: Math.abs(el.h) };
+      }
+      gestureRef.current = null;
+      commitElements([...current, el], [el.id]);
       return;
     }
     if (gesture.mode === 'move' || gesture.mode === 'resize') {
@@ -640,8 +953,45 @@ const DesignCanvas = forwardRef(function DesignCanvas({
         draw();
         return;
       }
-      const next = current.map((el) => previewById.get(el.id) ?? el);
-      commitElements(next, previews[0]?.id ?? null);
+      let next;
+      if (gesture.mode === 'resize' && gesture.previewAll) {
+        next = gesture.previewAll;
+      } else {
+        next = current.map((el) => previewById.get(el.id) ?? el);
+      }
+      commitElements(next, gesture.selectionIds);
+      if (gesture.mode === 'move') {
+        propsRef.current.onMoveEnd?.(gesture.bases.map((el) => el.id));
+      }
+      return;
+    }
+    if (gesture.mode === 'marquee') {
+      gestureRef.current = null;
+      if (!gesture.moved) {
+        draw();
+        return;
+      }
+      const x1 = Math.min(gesture.startWorld[0], toWorld(gesture.currentScreen[0], gesture.currentScreen[1])[0]);
+      const y1 = Math.min(gesture.startWorld[1], toWorld(gesture.currentScreen[0], gesture.currentScreen[1])[1]);
+      const x2 = Math.max(gesture.startWorld[0], toWorld(gesture.currentScreen[0], gesture.currentScreen[1])[0]);
+      const y2 = Math.max(gesture.startWorld[1], toWorld(gesture.currentScreen[0], gesture.currentScreen[1])[1]);
+      const rect = { x: x1, y: y1, w: x2 - x1, h: y2 - y1 };
+      const found = new Set(gesture.baseIds);
+      const frames = current.filter((el) => el.type === 'frame' && !el.hidden && !el.locked);
+      for (const el of current) {
+        if (el.type === 'frame' || el.hidden || el.locked) continue;
+        if (boundsIntersect(elementBounds(el), rect)) {
+          for (const id of expandGroups(current, [el.id])) found.add(id);
+        }
+      }
+      for (const frame of frames) {
+        const b = elementBounds(frame);
+        if (b.x >= rect.x && b.y >= rect.y && b.x + b.w <= rect.x + rect.w && b.y + b.h <= rect.y + rect.h) {
+          found.add(frame.id);
+        }
+      }
+      selectMany([...found].filter((id) => current.some((el) => el.id === id)));
+      draw();
       return;
     }
     if (gesture.mode === 'erase') {
@@ -651,7 +1001,8 @@ const DesignCanvas = forwardRef(function DesignCanvas({
         draw();
         return;
       }
-      commitElements(current.filter((el) => !hidden.has(el.id)), null);
+      const remaining = current.filter((el) => !hidden.has(el.id));
+      commitElements(remaining, propsRef.current.selectedIds.filter((id) => !hidden.has(id)));
       return;
     }
     if (gesture.mode === 'place') {
@@ -666,6 +1017,32 @@ const DesignCanvas = forwardRef(function DesignCanvas({
     }
   };
 
+  // Cursor feedback for resize handles.
+  const handleHover = (event) => {
+    const canvas = canvasRef.current;
+    if (!canvas || gestureRef.current) return;
+    const { tool: activeTool, elements: current, selectedIds: currentSelected } = propsRef.current;
+    if (activeTool !== 'select' || !currentSelected.length) {
+      canvas.style.cursor = '';
+      return;
+    }
+    const rect = canvas.getBoundingClientRect();
+    const sx = event.clientX - rect.left;
+    const sy = event.clientY - rect.top;
+    const view = viewRef.current;
+    const selectedEls = selectionElements(current, currentSelected).filter((el) => !el.hidden);
+    if (!selectedEls.length) return;
+    const points = handlePositions(elementsBounds(selectedEls), view.scale, view.tx, view.ty);
+    let cursor = '';
+    for (const [key, [hx, hy]] of Object.entries(points)) {
+      if (Math.abs(sx - hx) <= HANDLE_HIT && Math.abs(sy - hy) <= HANDLE_HIT) {
+        cursor = HANDLE_CURSORS[key];
+        break;
+      }
+    }
+    canvas.style.cursor = cursor;
+  };
+
   return (
     <div className={`design-stage tool-${tool}`} ref={stageRef}>
       <canvas
@@ -673,9 +1050,10 @@ const DesignCanvas = forwardRef(function DesignCanvas({
         className="design-canvas"
         aria-label={propsRef.current.design.title || 'Design'}
         onPointerDown={handlePointerDown}
-        onPointerMove={handlePointerMove}
+        onPointerMove={(event) => { handlePointerMove(event); handleHover(event); }}
         onPointerUp={finishGesture}
         onPointerCancel={finishGesture}
+        onPointerLeave={() => { if (canvasRef.current && !gestureRef.current) canvasRef.current.style.cursor = ''; }}
         onContextMenu={(event) => event.preventDefault()}
       />
     </div>

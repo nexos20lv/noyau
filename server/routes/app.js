@@ -132,7 +132,7 @@ router.post(
 );
 
 // Design boards embed a full scene JSON: allow larger bodies than the rest of the UI API.
-const designJson = express.json({ limit: '2mb', strict: true });
+const designJson = express.json({ limit: '4mb', strict: true });
 const designWrite = [requireSession, requireCsrf, designJson];
 
 router.get('/designs', requireSession, (req, res) => {

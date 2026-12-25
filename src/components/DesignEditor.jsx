@@ -8,15 +8,17 @@ import {
   Download,
   Eraser,
   FileCode2,
+  Frame,
   Hand,
   Highlighter,
+  ImagePlus,
+  Layers,
   LayoutGrid,
   Maximize2,
   Minus,
   MousePointer2,
   Pencil,
   Play,
-  Plus,
   Redo2,
   Search,
   SlidersHorizontal,
@@ -32,6 +34,8 @@ import {
 import DesignCanvas from './DesignCanvas.jsx';
 import DesignDevPromptModal from './DesignDevPromptModal.jsx';
 import DesignExportModal from './DesignExportModal.jsx';
+import DesignInspector from './DesignInspector.jsx';
+import DesignLayers from './DesignLayers.jsx';
 import DesignPresentation from './DesignPresentation.jsx';
 import { Modal } from './ui.jsx';
 import { useToast } from './Toast.jsx';
@@ -39,8 +43,10 @@ import { api, describeError, isAuthError } from '../lib/api.js';
 import {
   BOARD_PRESETS,
   PALETTE,
+  elementBounds,
   elementsBounds,
-  groupElements,
+  ensureImagesLoaded,
+  loadImage,
   newId,
   sceneToPngDataUrl,
   sceneToSvg,
@@ -48,12 +54,32 @@ import {
   textLayout,
   translateElement,
 } from '../lib/design.js';
+import {
+  addFrameToBoard,
+  alignSelection,
+  copySelection,
+  distributeSelection,
+  duplicateSelection,
+  expandGroups,
+  frameAtPoint,
+  getFrames,
+  groupSelection,
+  moveElements,
+  pasteSelection,
+  reparentMoved,
+  reorderSelection,
+  sceneBounds,
+  selectionElements,
+  setSelectionBox,
+  ungroupSelection,
+} from '../lib/designFrames.js';
 import { STENCILS, STENCIL_CATEGORIES, buildStencil } from '../lib/designStencils.js';
 import { buildFlowLines, findScreens, scenePalette, screenDisplayName } from '../lib/designSpec.js';
 import { useI18n } from '../lib/i18n.jsx';
 
 const TOOLS = [
   { id: 'select', icon: MousePointer2, shortcut: 'V' },
+  { id: 'frame', icon: Frame, shortcut: 'F' },
   { id: 'pen', icon: Pencil, shortcut: 'P' },
   { id: 'highlighter', icon: Highlighter, shortcut: 'H' },
   { id: 'eraser', icon: Eraser, shortcut: 'E' },
@@ -68,6 +94,7 @@ const TOOLS = [
 
 const SHORTCUT_TO_TOOL = {
   v: 'select',
+  f: 'frame',
   p: 'pen',
   h: 'highlighter',
   e: 'eraser',
@@ -82,15 +109,24 @@ const SHORTCUT_TO_TOOL = {
 const HISTORY_LIMIT = 60;
 const AUTOSAVE_DELAY = 900;
 const NOTE_FILL = '#f4f4f5';
+const FRAME_PRESETS = BOARD_PRESETS;
+const MAX_IMAGE_FILE = 1_100_000;
 
 function TextEntryModal({ request, color, fontSize, onCancel, onSubmit }) {
   const { t } = useI18n();
-  const [value, setValue] = useState('');
+  const [value, setValue] = useState(request.initial ?? '');
   const isNote = request.type === 'note';
+  const isEdit = request.mode === 'edit';
   const inputRef = useRef(null);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => inputRef.current?.focus(), 40);
+    const timer = window.setTimeout(() => {
+      inputRef.current?.focus();
+      if (typeof inputRef.current?.setSelectionRange === 'function') {
+        const end = inputRef.current.value.length;
+        inputRef.current.setSelectionRange(end, end);
+      }
+    }, 40);
     return () => window.clearTimeout(timer);
   }, []);
 
@@ -104,13 +140,13 @@ function TextEntryModal({ request, color, fontSize, onCancel, onSubmit }) {
   return (
     <Modal
       kicker={t('design.text.kicker')}
-      title={isNote ? t('design.text.noteTitle') : t('design.text.textTitle')}
+      title={isEdit ? t('design.text.editTitle') : isNote ? t('design.text.noteTitle') : t('design.text.textTitle')}
       onClose={onCancel}
       footer={(
         <div className="modal-foot-actions">
           <button type="button" className="btn btn-ghost" onClick={onCancel}>{t('common.cancel')}</button>
           <button type="submit" form="design-text-form" className="btn btn-primary" disabled={!value.trim()}>
-            {isNote ? t('design.text.noteSubmit') : t('design.text.textSubmit')}
+            {isEdit ? t('common.save') : isNote ? t('design.text.noteSubmit') : t('design.text.textSubmit')}
           </button>
         </div>
       )}
@@ -138,6 +174,7 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
   const { t, lang } = useI18n();
   const { push } = useToast();
   const canvasRef = useRef(null);
+  const imageInputRef = useRef(null);
 
   const [title, setTitle] = useState(design.title);
   const [projectId, setProjectId] = useState(design.projectId ?? null);
@@ -145,7 +182,7 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
   const [height, setHeight] = useState(design.height);
   const [background, setBackground] = useState(design.background);
   const [elements, setElements] = useState(() => design.scene?.elements ?? []);
-  const [selectedId, setSelectedId] = useState(null);
+  const [selectedIds, setSelectedIds] = useState([]);
   const [tool, setTool] = useState('select');
   const [color, setColor] = useState(PALETTE[0]);
   const [strokeWidth, setStrokeWidth] = useState(4);
@@ -153,6 +190,7 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
   const [saveState, setSaveState] = useState('idle');
   const [scalePercent, setScalePercent] = useState(100);
   const [panelOpen, setPanelOpen] = useState(false);
+  const [layersOpen, setLayersOpen] = useState(true);
   const [exportOpen, setExportOpen] = useState(false);
   const [devPromptOpen, setDevPromptOpen] = useState(false);
   const [presentOpen, setPresentOpen] = useState(false);
@@ -163,6 +201,8 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
   const [historyTick, setHistoryTick] = useState(0);
 
   const elementsRef = useRef(elements);
+  const selectedIdsRef = useRef(selectedIds);
+  const clipboardRef = useRef([]);
   const pastRef = useRef([]);
   const futureRef = useRef([]);
   const docRef = useRef({ title, width, height, background, elements, projectId });
@@ -174,16 +214,17 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
 
   docRef.current = { title, width, height, background, elements, projectId };
   elementsRef.current = elements;
+  selectedIdsRef.current = selectedIds;
 
-  const selected = useMemo(
-    () => elements.find((el) => el.id === selectedId) ?? null,
-    [elements, selectedId],
-  );
-
-  const selectedGroup = useMemo(
-    () => (selectedId ? groupElements(elements, selectedId) : []),
-    [elements, selectedId],
-  );
+  const selectedEls = useMemo(() => selectionElements(elements, selectedIds), [elements, selectedIds]);
+  const single = selectedEls.length === 1 ? selectedEls[0] : null;
+  const selectedComponentId = selectedEls.find((el) => el.componentId)?.componentId ?? null;
+  const componentCopies = useMemo(() => {
+    if (!selectedComponentId) return 0;
+    return new Set(
+      elements.filter((el) => el.componentId === selectedComponentId).map((el) => el.groupId ?? el.id),
+    ).size;
+  }, [elements, selectedComponentId]);
 
   const stencilPreviews = useMemo(() => {
     const map = new Map();
@@ -203,19 +244,7 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
   }, []);
 
   const screens = useMemo(() => findScreens(elements), [elements]);
-  const selectedIsScreen = useMemo(
-    () => Boolean(selected?.groupId) && screens.some((screen) => screen.id === selected.groupId),
-    [screens, selected],
-  );
-  const boardPalette = useMemo(() => scenePalette(elements, background), [elements, background]);
   const flows = useMemo(() => buildFlowLines(elements), [elements]);
-  const selectedComponentId = selectedGroup.find((el) => el.componentId)?.componentId ?? null;
-  const componentCopies = useMemo(() => {
-    if (!selectedComponentId) return 0;
-    return new Set(
-      elements.filter((el) => el.componentId === selectedComponentId).map((el) => el.groupId ?? el.id),
-    ).size;
-  }, [elements, selectedComponentId]);
 
   const libraryItems = useMemo(() => {
     const query = libraryQuery.trim().toLowerCase();
@@ -232,16 +261,22 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
     setElements(next);
   };
 
-  const commit = useCallback((next, { selectId } = {}) => {
+  const commit = useCallback((next, { selectIds } = {}) => {
     pastRef.current = [...pastRef.current.slice(-(HISTORY_LIMIT - 1)), elementsRef.current];
     futureRef.current = [];
     setElementsAndRef(next);
-    if (selectId !== undefined) setSelectedId(selectId);
+    if (selectIds !== undefined) {
+      const alive = new Set(next.map((el) => el.id));
+      setSelectedIds(selectIds.filter((id) => alive.has(id)));
+    } else {
+      setSelectedIds((previous) => previous.filter((id) => next.some((el) => el.id === id)));
+    }
     setHistoryTick((value) => value + 1);
   }, []);
 
   const replaceCurrent = useCallback((next) => {
     setElementsAndRef(next);
+    setSelectedIds((previous) => previous.filter((id) => next.some((el) => el.id === id)));
     setHistoryTick((value) => value + 1);
   }, []);
 
@@ -252,7 +287,6 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
     pastRef.current = past.slice(0, -1);
     futureRef.current = [...futureRef.current, elementsRef.current];
     replaceCurrent(previous);
-    setSelectedId((id) => (previous.some((el) => el.id === id) ? id : null));
   }, [replaceCurrent]);
 
   const redo = useCallback(() => {
@@ -262,7 +296,6 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
     futureRef.current = future.slice(0, -1);
     pastRef.current = [...pastRef.current, elementsRef.current];
     replaceCurrent(next);
-    setSelectedId((id) => (next.some((el) => el.id === id) ? id : null));
   }, [replaceCurrent]);
 
   const saveNow = useCallback(async () => {
@@ -277,9 +310,13 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
     try {
       let thumbnail = null;
       try {
+        await ensureImagesLoaded(doc.elements);
+        const bounds = doc.elements.some((el) => el.type === 'frame')
+          ? sceneBounds(doc.elements, { width: doc.width, height: doc.height })
+          : null;
         thumbnail = sceneToPngDataUrl(
           { elements: doc.elements },
-          { width: doc.width, height: doc.height, background: doc.background, maxSize: 360 },
+          { width: doc.width, height: doc.height, background: doc.background, maxSize: 360, bounds },
         );
       } catch {
         thumbnail = null;
@@ -371,33 +408,61 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
     onExit();
   };
 
+  /* ---------- Style et propriétés de la sélection ---------- */
+
+  const applySelectedPatch = (patch, filter = null) => {
+    const ids = selectedIdsRef.current;
+    if (!ids.length) return;
+    let next = syncComponentStyle(elementsRef.current, ids, patch, filter);
+    const wanted = new Set(ids);
+    next = next.map((el) => {
+      if (!wanted.has(el.id) || (filter && !filter(el))) return el;
+      const updated = { ...el, ...patch };
+      for (const [key, value] of Object.entries(patch)) {
+        if (value === undefined) delete updated[key];
+      }
+      return updated;
+    });
+    commit(next, { selectIds: ids });
+  };
+
   const updateSelected = (patch, filter = null) => {
-    if (!selectedGroup.length) return;
-    const next = syncComponentStyle(
-      elementsRef.current,
-      selectedGroup.map((el) => el.id),
-      patch,
-      filter,
-    );
-    commit(next, { selectId: selected.id });
+    const ids = selectedIdsRef.current;
+    if (!ids.length) return;
+    let next = syncComponentStyle(elementsRef.current, ids, patch, filter);
+    const wanted = new Set(ids);
+    next = next.map((el) => {
+      if (!wanted.has(el.id) || (filter && !filter(el))) return el;
+      return { ...el, ...patch };
+    });
+    commit(next, { selectIds: ids });
   };
 
   const handlePalette = (value) => {
-    if (selected) {
-      if (selected.type === 'note') updateSelected({ fill: value }, (el) => el.type === 'note');
-      else updateSelected({ color: value }, (el) => el.type !== 'note');
+    const ids = selectedIdsRef.current;
+    if (ids.length) {
+      const wanted = new Set(ids);
+      let next = syncComponentStyle(elementsRef.current, ids, { fill: value }, (el) => el.type === 'note');
+      next = next.map((el) => (wanted.has(el.id) && el.type === 'note' ? { ...el, fill: value } : el));
+      next = syncComponentStyle(next, ids, { color: value }, (el) => el.type !== 'note');
+      next = next.map((el) => (wanted.has(el.id) && el.type !== 'note' ? { ...el, color: value } : el));
+      commit(next, { selectIds: ids });
     }
     setColor(value);
   };
 
   const handleStrokeWidth = (value) => {
     setStrokeWidth(value);
-    if (selected) updateSelected({ strokeWidth: value }, (el) => el.type !== 'note' && el.type !== 'text');
+    if (selectedIdsRef.current.length) {
+      applySelectedPatch({ strokeWidth: value }, (el) => el.type !== 'note' && el.type !== 'text' && el.type !== 'frame');
+    }
   };
 
   const handleFontSize = (value) => {
     setFontSize(value);
-    if (selected) updateSelected({ fontSize: value }, (el) => el.type === 'text' || el.type === 'note');
+    if (selectedIdsRef.current.length) {
+      applySelectedPatch({ fontSize: value }, (el) => el.type === 'text' || el.type === 'note');
+    }
   };
 
   const applyPreset = (preset) => {
@@ -406,112 +471,208 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
     window.setTimeout(() => canvasRef.current?.fit(), 60);
   };
 
-  const handleDeleteSelected = () => {
-    if (!selected || !selectedGroup.length) return;
-    const ids = new Set(selectedGroup.map((el) => el.id));
-    commit(elementsRef.current.filter((el) => !ids.has(el.id)), { selectId: null });
+  const handleDelete = () => {
+    const wanted = expandGroups(elementsRef.current, selectedIdsRef.current);
+    for (const el of elementsRef.current) {
+      if (el.type === 'frame' && wanted.has(el.id)) {
+        for (const child of elementsRef.current) {
+          if (child.type !== 'frame' && child.frameId === el.id) wanted.add(child.id);
+        }
+      }
+    }
+    const next = elementsRef.current.filter((el) => !wanted.has(el.id));
+    commit(next, { selectIds: [] });
   };
 
-  const handleDuplicateSelected = () => {
-    if (!selected || !selectedGroup.length) return;
-    const dx = 28;
-    const dy = 28;
-    const isGroup = selectedGroup.length > 1;
-    const nextGroupId = isGroup ? newId() : undefined;
-    const copies = selectedGroup.map((el) => {
-      const copy = {
-        ...el,
-        id: newId(),
-        ...(isGroup ? { groupId: nextGroupId } : {}),
-      };
-      if (copy.type === 'stroke' || copy.type === 'highlighter') {
-        copy.points = copy.points.map(([x, y, p]) => (p === undefined ? [x + dx, y + dy] : [x + dx, y + dy, p]));
-      } else {
-        copy.x = (copy.x ?? 0) + dx;
-        copy.y = (copy.y ?? 0) + dy;
-      }
+  const handleDuplicate = () => {
+    const ids = selectedIdsRef.current;
+    if (!ids.length) return;
+    const result = duplicateSelection(elementsRef.current, ids);
+    commit(result.elements, { selectIds: result.ids });
+    setTool('select');
+  };
+
+  const handleCopy = () => {
+    const ids = selectedIdsRef.current;
+    if (!ids.length) return;
+    clipboardRef.current = copySelection(elementsRef.current, ids);
+  };
+
+  const handlePaste = () => {
+    if (!clipboardRef.current.length) return;
+    const result = pasteSelection(elementsRef.current, clipboardRef.current);
+    commit(result.elements, { selectIds: result.ids });
+    setTool('select');
+  };
+
+  const handleSelectAll = () => {
+    const ids = elementsRef.current.filter((el) => !el.hidden && !el.locked).map((el) => el.id);
+    setSelectedIds(ids);
+  };
+
+  const handleGroup = () => {
+    const result = groupSelection(elementsRef.current, selectedIdsRef.current);
+    if (!result.groupId) return;
+    commit(result.elements, { selectIds: selectedIdsRef.current });
+  };
+
+  const handleUngroup = () => {
+    const next = ungroupSelection(elementsRef.current, selectedIdsRef.current);
+    if (next === elementsRef.current) return;
+    commit(next, { selectIds: selectedIdsRef.current });
+  };
+
+  const handleReorder = (dir) => {
+    if (!selectedIdsRef.current.length) return;
+    const next = reorderSelection(elementsRef.current, selectedIdsRef.current, dir);
+    commit(next, { selectIds: selectedIdsRef.current });
+  };
+
+  const handleAlign = (mode) => {
+    const ids = selectedIdsRef.current;
+    if (!ids.length) return;
+    const sel = selectionElements(elementsRef.current, ids);
+    let container = null;
+    if (sel.length === 1 && sel[0].type !== 'frame' && sel[0].frameId) {
+      const owner = elementsRef.current.find((el) => el.type === 'frame' && el.id === sel[0].frameId);
+      if (owner) container = elementBounds(owner);
+    }
+    const next = alignSelection(elementsRef.current, ids, mode, container);
+    commit(next, { selectIds: ids });
+  };
+
+  const handleDistribute = (axis) => {
+    const ids = selectedIdsRef.current;
+    if (ids.length < 3) return;
+    const next = distributeSelection(elementsRef.current, ids, axis);
+    commit(next, { selectIds: ids });
+  };
+
+  const handleSetBox = (box) => {
+    const ids = selectedIdsRef.current;
+    if (!ids.length) return;
+    const next = setSelectionBox(elementsRef.current, ids, box);
+    commit(next, { selectIds: ids });
+  };
+
+  const handleNudge = (dx, dy) => {
+    const ids = selectedIdsRef.current;
+    if (!ids.length) return;
+    const next = moveElements(elementsRef.current, ids, dx, dy);
+    commit(next, { selectIds: ids });
+  };
+
+  /* ---------- Planches (frames) ---------- */
+
+  const handleAddFrame = (preset) => {
+    const current = elementsRef.current;
+    const frames = getFrames(current);
+    const result = addFrameToBoard(current, frames, preset);
+    commit(result.elements, { selectIds: [result.frame.id] });
+    setTool('select');
+    window.setTimeout(() => canvasRef.current?.focusBounds(elementBounds(result.frame), 1.2), 120);
+  };
+
+  const handleRenameFrame = (id, name) => {
+    const next = elementsRef.current.map((el) => {
+      if (el.id !== id) return el;
+      const copy = { ...el };
+      if (name.trim()) copy.name = name.trim();
+      else delete copy.name;
       return copy;
     });
-    commit([...elementsRef.current, ...copies], { selectId: copies[0].id });
-    setTool('select');
+    commit(next, { selectIds: selectedIdsRef.current });
   };
 
-  const handleDuplicateScreen = () => {
-    if (!selected || !selectedGroup.length) return;
-    const bounds = elementsBounds(selectedGroup);
-    const gap = 80;
-    const dx = bounds.w + gap;
-    const nextGroupId = newId();
-    const copies = selectedGroup.map((el) => ({
-      ...translateElement(el, dx, 0),
-      id: newId(),
-      groupId: nextGroupId,
-    }));
-    const newRight = bounds.x + bounds.w + dx;
-    if (newRight + 40 > width) {
-      setWidth(Math.min(4096, Math.ceil((newRight + 40) / 10) * 10));
-      window.setTimeout(() => canvasRef.current?.fit(), 80);
+  const handleToggleHidden = (id) => {
+    const next = elementsRef.current.map((el) => (el.id === id ? { ...el, hidden: !el.hidden } : el));
+    commit(next, { selectIds: selectedIdsRef.current });
+  };
+
+  const handleToggleLocked = (id) => {
+    const next = elementsRef.current.map((el) => (el.id === id ? { ...el, locked: !el.locked } : el));
+    commit(next, { selectIds: selectedIdsRef.current });
+  };
+
+  const handleLayerSelect = (id, additive) => {
+    const current = elementsRef.current;
+    const groupIds = [...expandGroups(current, [id])];
+    if (!additive) {
+      setSelectedIds(groupIds);
+      return;
     }
-    commit([...elementsRef.current, ...copies], { selectId: copies[0].id });
-    setTool('select');
+    setSelectedIds((previous) => {
+      const already = groupIds.every((item) => previous.includes(item));
+      return already
+        ? previous.filter((item) => !groupIds.includes(item))
+        : [...new Set([...previous, ...groupIds])];
+    });
   };
 
-  const handleLayer = (dir) => {
-    if (!selected || !selectedGroup.length) return;
-    const ids = new Set(selectedGroup.map((el) => el.id));
-    const rest = elementsRef.current.filter((el) => !ids.has(el.id));
-    const next = dir === 'front' ? [...rest, ...selectedGroup] : [...selectedGroup, ...rest];
-    commit(next, { selectId: selected.id });
+  const handleFramePreset = (preset) => {
+    if (!single || single.type !== 'frame') return;
+    const next = elementsRef.current.map((el) => (
+      el.id === single.id ? { ...el, w: preset.width, h: preset.height } : el
+    ));
+    commit(next, { selectIds: [single.id] });
+    window.setTimeout(() => canvasRef.current?.focusBounds({ x: single.x, y: single.y, w: preset.width, h: preset.height }, 1.2), 100);
   };
+
+  const handleFocusSelection = () => {
+    const sel = selectionElements(elementsRef.current, selectedIdsRef.current);
+    if (!sel.length) return;
+    canvasRef.current?.focusBounds(elementsBounds(sel), 2);
+  };
+
+  /* ---------- Composants liés ---------- */
 
   const handleMakeComponent = () => {
-    if (!selected || selectedGroup.length < 2) return;
+    const ids = selectedIdsRef.current;
+    if (selectedEls.length < 2) return;
     const componentId = newId();
-    const ids = new Set(selectedGroup.map((el) => el.id));
+    const idSet = new Set(ids);
     commit(
-      elementsRef.current.map((el) => (ids.has(el.id) ? { ...el, componentId } : el)),
-      { selectId: selected.id },
+      elementsRef.current.map((el) => (idSet.has(el.id) ? { ...el, componentId } : el)),
+      { selectIds: ids },
     );
   };
 
   const handleDetachComponent = () => {
-    if (!selected || !selectedGroup.length) return;
-    const ids = new Set(selectedGroup.map((el) => el.id));
+    const ids = selectedIdsRef.current;
+    if (!ids.length) return;
+    const idSet = new Set(ids);
     commit(
       elementsRef.current.map((el) => {
-        if (!ids.has(el.id)) return el;
+        if (!idSet.has(el.id)) return el;
         const copy = { ...el };
         delete copy.componentId;
         return copy;
       }),
-      { selectId: selected.id },
+      { selectIds: ids },
     );
   };
 
   const handlePlaceComponentCopy = () => {
-    if (!selected || !selectedGroup.length || !selectedComponentId) return;
-    const bounds = elementsBounds(selectedGroup);
+    if (!selectedEls.length || !selectedComponentId) return;
+    const bounds = elementsBounds(selectedEls);
     const dx = bounds.w + 40;
     const nextGroupId = newId();
-    const copies = selectedGroup.map((el) => ({
+    const copies = selectedEls.map((el) => ({
       ...translateElement(el, dx, 0),
       id: newId(),
       groupId: nextGroupId,
       componentId: selectedComponentId,
     }));
-    const newRight = bounds.x + bounds.w + dx;
-    if (newRight + 40 > width) {
-      setWidth(Math.min(4096, Math.ceil((newRight + 40) / 10) * 10));
-      window.setTimeout(() => canvasRef.current?.fit(), 80);
-    }
-    commit([...elementsRef.current, ...copies], { selectId: copies[0].id });
+    commit([...elementsRef.current, ...copies], { selectIds: copies.map((el) => el.id) });
     setTool('select');
   };
 
+  /* ---------- Flux, stencils, texte, images ---------- */
+
   const handleFlowChange = (targetId) => {
-    if (!selected) return;
+    if (!single) return;
     const next = elementsRef.current.map((el) => {
-      if (el.id !== selected.id) return el;
+      if (el.id !== single.id) return el;
       if (!targetId) {
         const copy = { ...el };
         delete copy.flowTo;
@@ -519,7 +680,7 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
       }
       return { ...el, flowTo: targetId };
     });
-    commit(next, { selectId: selected.id });
+    commit(next, { selectIds: [single.id] });
   };
 
   const handleInsertStencil = (stencil) => {
@@ -531,7 +692,9 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
     const groupId = newId();
     const { elements: created } = buildStencil(stencil, center[0], center[1], groupId);
     if (!created.length) return;
-    commit([...elementsRef.current, ...created], { selectId: created[0].id });
+    const owner = frameAtPoint(elementsRef.current, center);
+    const withOwner = owner ? created.map((el) => ({ ...el, frameId: owner.id })) : created;
+    commit([...elementsRef.current, ...withOwner], { selectIds: withOwner.map((el) => el.id) });
     setTool('select');
     setLibraryOpen(false);
   };
@@ -540,6 +703,19 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
     const request = textRequest;
     if (!request) return;
     setTextRequest(null);
+    if (request.mode === 'edit') {
+      const id = request.elId;
+      const next = elementsRef.current.map((el) => {
+        if (el.id !== id) return el;
+        const updated = { ...el, text };
+        const layout = textLayout(updated);
+        updated.h = el.type === 'note' ? Math.max(el.h, layout.height) : Math.max(24, layout.height);
+        return updated;
+      });
+      commit(next, { selectIds: [id] });
+      return;
+    }
+    const owner = frameAtPoint(elementsRef.current, [request.x, request.y]);
     if (request.type === 'note') {
       const noteWidth = 280;
       const noteFont = Math.min(fontSize, 24);
@@ -557,8 +733,9 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
         opacity: 1,
         fontSize: noteFont,
         fill: NOTE_FILL,
+        ...(owner ? { frameId: owner.id } : {}),
       };
-      commit([...elementsRef.current, element], { selectId: element.id });
+      commit([...elementsRef.current, element], { selectIds: [element.id] });
       return;
     }
     const lines = text.split('\n');
@@ -577,9 +754,71 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
       strokeWidth: 1,
       opacity: 1,
       fontSize,
+      ...(owner ? { frameId: owner.id } : {}),
     };
-    commit([...elementsRef.current, element], { selectId: element.id });
+    commit([...elementsRef.current, element], { selectIds: [element.id] });
   };
+
+  const handleEditText = () => {
+    if (!single || (single.type !== 'text' && single.type !== 'note')) return;
+    setTextRequest({ mode: 'edit', elId: single.id, type: single.type, initial: single.text ?? '' });
+  };
+
+  const handleImageFile = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp', 'image/gif'].includes(file.type)) {
+      push(t('design.image.invalid'), 'error');
+      return;
+    }
+    if (file.size > MAX_IMAGE_FILE) {
+      push(t('design.image.tooLarge'), 'error');
+      return;
+    }
+    try {
+      const src = await new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(new Error('read_failed'));
+        reader.readAsDataURL(file);
+      });
+      const image = await loadImage(src);
+      if (!image || !image.naturalWidth) throw new Error('decode_failed');
+      const ratio = Math.min(1, 480 / image.naturalWidth, 360 / image.naturalHeight);
+      const w = Math.round(image.naturalWidth * ratio);
+      const h = Math.round(image.naturalHeight * ratio);
+      const center = canvasRef.current?.getViewCenter?.() ?? [width / 2, height / 2];
+      const owner = frameAtPoint(elementsRef.current, center);
+      const element = {
+        id: newId(),
+        type: 'image',
+        x: center[0] - w / 2,
+        y: center[1] - h / 2,
+        w,
+        h,
+        src,
+        color: '#3b3b44',
+        strokeWidth: 0.5,
+        opacity: 1,
+        radius: 0,
+        ...(owner ? { frameId: owner.id } : {}),
+      };
+      commit([...elementsRef.current, element], { selectIds: [element.id] });
+      setTool('select');
+      push(t('design.image.inserted'));
+    } catch {
+      push(t('design.image.invalid'), 'error');
+    }
+  };
+
+  const handleMoveEnd = (movedIds) => {
+    const before = elementsRef.current;
+    const next = reparentMoved(before, movedIds);
+    if (next !== before) replaceCurrent(next);
+  };
+
+  /* ---------- Raccourcis clavier ---------- */
 
   useEffect(() => {
     const handleKeyDown = (event) => {
@@ -590,6 +829,7 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
       if (document.querySelector('[aria-modal="true"]')) return;
       const mod = event.metaKey || event.ctrlKey;
       const key = event.key.toLowerCase();
+      const ids = selectedIdsRef.current;
       if (mod && key === 'z') {
         event.preventDefault();
         if (event.shiftKey) redo();
@@ -601,21 +841,64 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
         redo();
         return;
       }
-      if (event.key === 'Escape') {
-        setSelectedId(null);
+      if (mod && key === 'd') {
+        event.preventDefault();
+        handleDuplicate();
+        return;
+      }
+      if (mod && key === 'c') {
+        if (ids.length) {
+          event.preventDefault();
+          handleCopy();
+        }
+        return;
+      }
+      if (mod && key === 'v') {
+        if (clipboardRef.current.length) {
+          event.preventDefault();
+          handlePaste();
+        }
+        return;
+      }
+      if (mod && key === 'a') {
+        event.preventDefault();
+        handleSelectAll();
+        return;
+      }
+      if (mod && key === 'g') {
+        event.preventDefault();
+        if (event.shiftKey) handleUngroup();
+        else handleGroup();
         return;
       }
       if (mod) return;
+      if (event.key === 'Escape') {
+        setSelectedIds([]);
+        return;
+      }
       if (event.key === 'Delete' || event.key === 'Backspace') {
-        if (selectedId) {
+        if (ids.length) {
           event.preventDefault();
-          handleDeleteSelected();
+          handleDelete();
         }
         return;
       }
       if (event.key === ' ') {
         event.preventDefault();
         setTool('pan');
+        return;
+      }
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowRight' || event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+        if (!ids.length) return;
+        event.preventDefault();
+        const step = event.shiftKey ? 10 : 1;
+        const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
+        const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
+        handleNudge(dx, dy);
+        return;
+      }
+      if (key === 'i') {
+        imageInputRef.current?.click();
         return;
       }
       if (SHORTCUT_TO_TOOL[key]) setTool(SHORTCUT_TO_TOOL[key]);
@@ -630,7 +913,7 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
       document.removeEventListener('keyup', handleKeyUp);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedId, selected, undo, redo]);
+  }, [undo, redo, selectedIds, selectedEls, single]);
 
   const saveLabel = {
     idle: t('design.save.saved'),
@@ -645,6 +928,41 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
   const canUndo = pastRef.current.length > 0;
   const canRedo = futureRef.current.length > 0;
   void historyTick;
+
+  const flowTargets = screens.map((screen, index) => ({
+    id: screen.id,
+    label: screenDisplayName(screen, index, lang),
+  }));
+
+  const inspectorActions = {
+    setBox: handleSetBox,
+    align: handleAlign,
+    distribute: handleDistribute,
+    reorder: handleReorder,
+    duplicate: handleDuplicate,
+    remove: handleDelete,
+    group: handleGroup,
+    ungroup: handleUngroup,
+    editText: handleEditText,
+    makeComponent: handleMakeComponent,
+    detachComponent: handleDetachComponent,
+    placeCopy: handlePlaceComponentCopy,
+    palette: handlePalette,
+    patch: updateSelected,
+    strokeWidthChange: handleStrokeWidth,
+    fontSizeChange: handleFontSize,
+    applyPreset,
+    setBoardSize: (nextW, nextH) => {
+      setWidth(nextW);
+      setHeight(nextH);
+    },
+    setBackground,
+    addFrame: handleAddFrame,
+    setFramePreset: handleFramePreset,
+    focusSelection: handleFocusSelection,
+    renameFrame: handleRenameFrame,
+    flowChange: handleFlowChange,
+  };
 
   return (
     <div className="design-page design-editor">
@@ -693,6 +1011,15 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
           </button>
           <button
             type="button"
+            className="btn btn-ghost btn-sm design-layers-toggle"
+            onClick={() => setLayersOpen((value) => !value)}
+            aria-pressed={layersOpen}
+          >
+            <Layers size={15} aria-hidden="true" />
+            <span>{t('design.layers.button')}</span>
+          </button>
+          <button
+            type="button"
             className="btn btn-ghost btn-sm design-library-toggle"
             onClick={() => setLibraryOpen((value) => !value)}
             aria-pressed={libraryOpen}
@@ -732,7 +1059,17 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
         </div>
       </header>
 
-      <div className="design-workspace">
+      <input
+        ref={imageInputRef}
+        type="file"
+        accept="image/png,image/jpeg,image/webp,image/gif"
+        className="sr-only"
+        onChange={handleImageFile}
+        tabIndex={-1}
+        aria-hidden="true"
+      />
+
+      <div className={`design-workspace${layersOpen ? ' has-layers' : ''}`}>
         <aside className="design-rail" role="toolbar" aria-label={t('design.toolsAria')} aria-orientation="vertical">
           {TOOLS.map(({ id, icon: Icon }) => (
             <button
@@ -748,7 +1085,29 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
               <span className="design-tool-label">{t(`design.tools.${id}`)}</span>
             </button>
           ))}
+          <button
+            type="button"
+            className="design-tool"
+            onClick={() => imageInputRef.current?.click()}
+            aria-label={t('design.tools.image')}
+            title={`${t('design.tools.image')} · I`}
+          >
+            <ImagePlus size={18} aria-hidden="true" />
+            <span className="design-tool-label">{t('design.tools.image')}</span>
+          </button>
         </aside>
+
+        {layersOpen && (
+          <DesignLayers
+            elements={elements}
+            selectedIds={selectedIds}
+            onSelect={handleLayerSelect}
+            onRename={handleRenameFrame}
+            onToggleHidden={handleToggleHidden}
+            onToggleLocked={handleToggleLocked}
+            onClose={() => setLayersOpen(false)}
+          />
+        )}
 
         <div className="design-stage-wrap">
           <DesignCanvas
@@ -760,11 +1119,14 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
             strokeWidth={strokeWidth}
             fontSize={fontSize}
             noteFill={NOTE_FILL}
-            selectedId={selectedId}
-            onSelect={setSelectedId}
+            selectedIds={selectedIds}
+            onSelectionChange={setSelectedIds}
             onCommit={commit}
-            onRequestText={setTextRequest}
+            onRequestText={(request) => setTextRequest({ mode: 'create', ...request })}
+            onRequestEdit={(el) => setTextRequest({ mode: 'edit', elId: el.id, type: el.type, initial: el.text ?? '' })}
+            onMoveEnd={handleMoveEnd}
             flows={flows}
+            frameLabel={(frame, index) => frame.name || t('design.frames.defaultName', { number: index + 1 })}
             onScaleChange={(value) => setScalePercent(Math.round(value * 100))}
           />
           <div className="design-zoom" role="group" aria-label={t('design.zoomAria')}>
@@ -845,255 +1207,31 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
           </aside>
         )}
 
-        <aside className={`design-panel ${panelOpen ? 'is-open' : ''}`} aria-label={t('design.panelAria')}>
-          <div className="design-panel-head">
-            <span className="eyebrow">{t('design.settings')}</span>
-            <button type="button" className="text-btn design-panel-close" onClick={() => setPanelOpen(false)}>
-              {t('common.close')}
-            </button>
-          </div>
-
-          <section className="design-section">
-            <span className="mono-label">{t('design.panel.color')}</span>
-            <div className="design-swatches">
-              {PALETTE.map((value) => {
-                const active = selected?.type === 'note'
-                  ? (selected.fill ?? NOTE_FILL).toLowerCase() === value.toLowerCase()
-                  : (selected?.color ?? color).toLowerCase() === value.toLowerCase();
-                return (
-                  <button
-                    key={value}
-                    type="button"
-                    className={`design-swatch ${active ? 'is-active' : ''}`}
-                    style={{ background: value }}
-                    onClick={() => handlePalette(value)}
-                    aria-label={value}
-                    aria-pressed={active}
-                    title={value}
-                  />
-                );
-              })}
-              <label className="design-swatch design-swatch-custom" title={t('design.panel.customColor')}>
-                <input
-                  type="color"
-                  value={selected && selected.type !== 'note' ? selected.color : color}
-                  onChange={(event) => handlePalette(event.target.value)}
-                  aria-label={t('design.panel.customColor')}
-                />
-                <Plus size={14} aria-hidden="true" />
-              </label>
-            </div>
-          </section>
-
-          <section className="design-section">
-            <label className="design-range">
-              <span className="mono-label">{t('design.panel.thickness')}</span>
-              <span className="mono">{strokeWidth} PX</span>
-              <input
-                type="range"
-                min="1"
-                max="32"
-                step="1"
-                value={strokeWidth}
-                onChange={(event) => handleStrokeWidth(Number(event.target.value))}
-              />
-            </label>
-            <label className="design-range">
-              <span className="mono-label">{t('design.panel.textSize')}</span>
-              <span className="mono">{fontSize} PX</span>
-              <input
-                type="range"
-                min="12"
-                max="120"
-                step="2"
-                value={fontSize}
-                onChange={(event) => handleFontSize(Number(event.target.value))}
-              />
-            </label>
-          </section>
-
-          <section className="design-section">
-            <span className="mono-label">{t('design.panel.board')}</span>
-            <div className="design-presets">
-              {BOARD_PRESETS.map((preset) => {
-                const active = preset.width === width && preset.height === height;
-                return (
-                  <button
-                    key={preset.id}
-                    type="button"
-                    className={`btn btn-sm ${active ? 'btn-primary' : 'btn-ghost'}`}
-                    onClick={() => applyPreset(preset)}
-                    aria-pressed={active}
-                  >
-                    {t(`design.presets.${preset.id}`)}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="design-board-fields">
-              <label className="field">
-                <span>{t('design.panel.boardWidth')}</span>
-                <input
-                  type="number"
-                  min="320"
-                  max="4096"
-                  value={width}
-                  onChange={(event) => setWidth(Number(event.target.value) || 320)}
-                  onBlur={(event) => setWidth(Math.min(4096, Math.max(320, Number(event.target.value) || 1600)))}
-                />
-              </label>
-              <label className="field">
-                <span>{t('design.panel.boardHeight')}</span>
-                <input
-                  type="number"
-                  min="320"
-                  max="4096"
-                  value={height}
-                  onChange={(event) => setHeight(Number(event.target.value) || 320)}
-                  onBlur={(event) => setHeight(Math.min(4096, Math.max(320, Number(event.target.value) || 1000)))}
-                />
-              </label>
-              <label className="field design-bg-field">
-                <span>{t('design.panel.background')}</span>
-                <input type="color" value={background} onChange={(event) => setBackground(event.target.value)} />
-              </label>
-            </div>
-          </section>
-
-          <section className="design-section design-scene-palette">
-            <span className="mono-label">{t('design.panel.scenePalette')}</span>
-            {boardPalette.length ? (
-              <>
-                <div className="design-swatches">
-                  {boardPalette.map(({ hex, count }) => (
-                    <button
-                      key={hex}
-                      type="button"
-                      className={`design-swatch ${color.toLowerCase() === hex ? 'is-active' : ''}`}
-                      style={{ background: hex }}
-                      onClick={() => handlePalette(hex)}
-                      aria-label={`${hex} · ${t('design.panel.scenePaletteUses', { count })}`}
-                      aria-pressed={color.toLowerCase() === hex}
-                      title={`${hex} · ${count}`}
-                    />
-                  ))}
-                </div>
-                <p className="design-panel-hint">{t('design.panel.scenePaletteHint')}</p>
-              </>
-            ) : (
-              <p className="design-panel-hint">{t('design.panel.scenePaletteEmpty')}</p>
-            )}
-          </section>
-
-          <section className="design-section design-selection">
-            <span className="mono-label">{t('design.panel.selection')}</span>
-            {selected ? (
-              <>
-                <p className="design-selected-meta mono">
-                  {selectedGroup.length > 1
-                    ? `${t('design.panel.group', { count: selectedGroup.length })} · `
-                    : `${t(`design.elementTypes.${selected.type}`)} · `}
-                  {Math.round(elementsBounds(selectedGroup).w)} × {Math.round(elementsBounds(selectedGroup).h)} PX
-                </p>
-                <div className="design-selection-actions">
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={handleDuplicateSelected}>
-                    <Copy size={13} aria-hidden="true" />
-                    <span>{t('design.panel.duplicate')}</span>
-                  </button>
-                  {selectedIsScreen && (
-                    <button type="button" className="btn btn-sm btn-ghost" onClick={handleDuplicateScreen}>
-                      <Copy size={13} aria-hidden="true" />
-                      <span>{t('design.panel.duplicateScreen')}</span>
-                    </button>
-                  )}
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => handleLayer('front')}>
-                    {t('design.panel.bringFront')}
-                  </button>
-                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => handleLayer('back')}>
-                    {t('design.panel.sendBack')}
-                  </button>
-                  <button type="button" className="btn btn-sm btn-danger-ghost" onClick={handleDeleteSelected}>
-                    <Trash2 size={13} aria-hidden="true" />
-                    <span>{t('design.panel.deleteElement')}</span>
-                  </button>
-                </div>
-                <div className="design-component-box">
-                  <span className="mono-label">{t('design.panel.component')}</span>
-                  {selectedComponentId ? (
-                    <>
-                      <p className="design-panel-hint">
-                        {t('design.panel.componentCopies', { count: componentCopies })} · {t('design.panel.componentHint')}
-                      </p>
-                      <div className="design-selection-actions">
-                        <button type="button" className="btn btn-sm btn-ghost" onClick={handlePlaceComponentCopy}>
-                          <Copy size={13} aria-hidden="true" />
-                          <span>{t('design.panel.placeCopy')}</span>
-                        </button>
-                        <button type="button" className="btn btn-sm btn-ghost" onClick={handleDetachComponent}>
-                          {t('design.panel.detachComponent')}
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      {selectedGroup.length > 1 && (
-                        <div className="design-selection-actions">
-                          <button type="button" className="btn btn-sm btn-ghost" onClick={handleMakeComponent}>
-                            {t('design.panel.makeComponent')}
-                          </button>
-                        </div>
-                      )}
-                      <p className="design-panel-hint">
-                        {selectedGroup.length > 1
-                          ? t('design.panel.componentCreateHint')
-                          : t('design.panel.componentGroupOnly')}
-                      </p>
-                    </>
-                  )}
-                </div>
-              </>
-            ) : (
-              <p className="design-panel-hint">{t('design.panel.noSelection')}</p>
-            )}
-          </section>
-
-          <section className="design-section design-flow-section">
-            <span className="mono-label">{t('design.panel.flowLabel')}</span>
-            {selected ? (
-              <>
-                <label className="field">
-                  <span>{t('design.panel.flowTo')}</span>
-                  <select
-                    value={selected.flowTo ?? ''}
-                    onChange={(event) => handleFlowChange(event.target.value)}
-                    disabled={!screens.length}
-                  >
-                    <option value="">{t('design.panel.flowNone')}</option>
-                    {screens.map((screen, index) => (
-                      <option key={screen.id} value={screen.id}>
-                        {`#${index + 1} · ${screenDisplayName(screen, index, lang)}`}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <p className="design-panel-hint">
-                  {screens.length ? t('design.panel.flowHint') : t('design.panel.flowNoScreens')}
-                </p>
-              </>
-            ) : (
-              <p className="design-panel-hint">{t('design.panel.flowNoSelection')}</p>
-            )}
-          </section>
-
-          <p className="design-panel-hint design-shortcuts">{t('design.shortcutsHint')}</p>
-        </aside>
+        <DesignInspector
+          open={panelOpen}
+          elements={elements}
+          selectedIds={selectedIds}
+          width={width}
+          height={height}
+          background={background}
+          color={color}
+          strokeWidth={strokeWidth}
+          fontSize={fontSize}
+          noteFill={NOTE_FILL}
+          boardPresets={BOARD_PRESETS}
+          framePresets={FRAME_PRESETS}
+          screens={flowTargets}
+          selectedComponentId={selectedComponentId}
+          componentCopies={componentCopies}
+          actions={inspectorActions}
+        />
       </div>
 
       {textRequest && (
         <TextEntryModal
           request={textRequest}
-          color={textRequest.type === 'note' ? '#f4f4f5' : color}
-          fontSize={fontSize}
+          color={textRequest.type === 'note' ? '#f4f4f5' : (single?.color ?? color)}
+          fontSize={single?.fontSize ?? fontSize}
           onCancel={() => setTextRequest(null)}
           onSubmit={handleTextSubmit}
         />

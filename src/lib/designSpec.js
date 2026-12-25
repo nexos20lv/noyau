@@ -30,6 +30,23 @@ export function identifyStencil(elements, tolerance = 6) {
 
 /** Screens placed on a board, in reading order (top to bottom, then left to right). */
 export function findScreens(elements) {
+  // With explicit frames (planches), each frame is a screen in reading order.
+  const frames = elements.filter((el) => el.type === 'frame' && !el.hidden);
+  if (frames.length) {
+    return frames
+      .map((frame) => ({
+        id: frame.id,
+        stencilId: null,
+        name: frame.name || '',
+        frame,
+        bounds: elementBounds(frame),
+        elements: elements.filter((el) => el.type !== 'frame' && el.frameId === frame.id && !el.hidden),
+      }))
+      .sort((a, b) => {
+        if (Math.abs(a.bounds.y - b.bounds.y) > 40) return a.bounds.y - b.bounds.y;
+        return a.bounds.x - b.bounds.x;
+      });
+  }
   const byGroup = new Map();
   for (const el of elements) {
     if (!el.groupId) continue;
@@ -58,6 +75,7 @@ export function findScreens(elements) {
 }
 
 export function screenDisplayName(screen, index, lang = 'fr') {
+  if (screen.name) return screen.name;
   if (screen.stencilId) return stencilName(screen.stencilId, lang);
   return lang === 'en' ? `Screen ${index + 1}` : `Écran ${index + 1}`;
 }
@@ -160,7 +178,7 @@ export function buildDevPrompt(design, lang = 'fr') {
     blocks.push({ groupId, group, stencil, bounds: elementsBounds(group) });
   }
   blocks.sort((a, b) => (Math.abs(a.bounds.y - b.bounds.y) > 24 ? a.bounds.y - b.bounds.y : a.bounds.x - b.bounds.x));
-  const loose = elements.filter((el) => !el.groupId);
+  const loose = elements.filter((el) => el.type !== 'frame' && !el.frameId && !el.groupId);
   const palette = scenePalette(elements, design.background, 12);
 
   const lines = [];
@@ -195,9 +213,10 @@ export function buildDevPrompt(design, lang = 'fr') {
     lines.push('');
   }
   screens.forEach((screen, index) => {
-    const name = screen.stencilId
-      ? stencilName(screen.stencilId, lang)
-      : (isFr ? `Écran libre ${index + 1}` : `Custom screen ${index + 1}`);
+    const name = screen.name
+      || (screen.stencilId
+        ? stencilName(screen.stencilId, lang)
+        : (isFr ? `Écran libre ${index + 1}` : `Custom screen ${index + 1}`));
     lines.push(`### ${isFr ? 'Écran' : 'Screen'} ${index + 1} — ${name}`);
     lines.push(`- ${isFr ? 'Taille' : 'Size'} : ${Math.round(screen.bounds.w)} × ${Math.round(screen.bounds.h)} px · ${isFr ? 'position' : 'position'} x ${Math.round(screen.bounds.x)}, y ${Math.round(screen.bounds.y)}`);
     lines.push(`- ${isFr ? 'Couleurs' : 'Colors'} : ${colorList(screen.elements).map((value) => value.toUpperCase()).join(', ')}`);
