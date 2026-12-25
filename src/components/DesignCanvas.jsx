@@ -8,6 +8,7 @@ import {
   newId,
   resizeElement,
   resizeGroup,
+  snapMove,
   translateElement,
 } from '../lib/design.js';
 
@@ -138,6 +139,30 @@ const DesignCanvas = forwardRef(function DesignCanvas({
       }
     }
     ctx.restore();
+
+    // Magnetic alignment guides in screen space while moving a block.
+    const guides = gesture?.guides;
+    if (guides && (guides.x.length || guides.y.length)) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(137, 87, 229, 0.9)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      for (const gx of guides.x) {
+        const x = Math.round(gx * view.scale + view.tx) + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, cssH);
+        ctx.stroke();
+      }
+      for (const gy of guides.y) {
+        const y = Math.round(gy * view.scale + view.ty) + 0.5;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(cssW, y);
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
 
     // Selection frame in screen space (covers the whole group when the element belongs to one).
     if (currentSelected && propsRef.current.tool === 'select' && !gesture?.draft) {
@@ -480,7 +505,26 @@ const DesignCanvas = forwardRef(function DesignCanvas({
       const dx = wx - gesture.startWorld[0];
       const dy = wy - gesture.startWorld[1];
       if (Math.abs(dx) > 0.2 || Math.abs(dy) > 0.2) gesture.moved = true;
-      gesture.previews = gesture.bases.map((el) => translateElement(el, dx, dy));
+      let moveDx = dx;
+      let moveDy = dy;
+      const snap = event.altKey
+        ? null
+        : snapMove(
+          elementsRef.current,
+          gesture.bases,
+          dx,
+          dy,
+          { w: propsRef.current.design.width, h: propsRef.current.design.height },
+          8 / view.scale,
+        );
+      if (snap) {
+        moveDx = snap.dx;
+        moveDy = snap.dy;
+        gesture.guides = snap.guides;
+      } else {
+        gesture.guides = null;
+      }
+      gesture.previews = gesture.bases.map((el) => translateElement(el, moveDx, moveDy));
       draw();
       return;
     }

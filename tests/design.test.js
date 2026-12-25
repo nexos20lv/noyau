@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { call, loginDev, startServer } from './helpers.js';
+import { STENCILS, buildStencil } from '../src/lib/designStencils.js';
+import { snapMove } from '../src/lib/design.js';
+import { buildDevPrompt, findScreens, scenePalette } from '../src/lib/designSpec.js';
 
 test('NOYAU — espace design et PWA', async (t) => {
   const srv = await startServer();
@@ -175,4 +178,52 @@ test('NOYAU — espace design et PWA', async (t) => {
     assert.match(text, /rel="manifest"/);
     assert.match(text, /apple-touch-icon/);
   });
+});
+
+
+test('NOYAU — analyse design : accrochage, écrans, palette, spécification', () => {
+  const stencil = (id) => STENCILS.find((item) => item.id === id);
+  const home = buildStencil(stencil('screenHomeDesktop'), 400, 400, 'g-home');
+  const mobile = buildStencil(stencil('screenHomeMobile'), 1400, 400, 'g-mobile');
+  const elements = [...home.elements, ...mobile.elements];
+
+  // Magnetic snap: the home screen sits at (8, 8); moving it left snaps to the board edge (x = 0)
+  // and its top edge stays aligned with the top edge of the mobile screen (y = 8).
+  const snap = snapMove(elements, home.elements, -6, 0, { w: 1600, h: 1000 }, 8);
+  assert.equal(Math.round(snap.dx), -8);
+  assert.equal(Math.round(snap.dy), 0);
+  assert.deepEqual(snap.guides.x, [0]);
+  assert.deepEqual(snap.guides.y, [8]);
+
+  const free = snapMove(elements, home.elements, 200, 120, { w: 1600, h: 1000 }, 2);
+  assert.equal(Math.round(free.dx), 200);
+  assert.equal(Math.round(free.dy), 120);
+  assert.deepEqual(free.guides, { x: [], y: [] });
+
+  // Screens are found from the grouped stencils, in reading order.
+  const screens = findScreens(elements);
+  assert.equal(screens.length, 2);
+  assert.equal(screens[0].stencilId, 'screenHomeDesktop');
+  assert.equal(screens[1].stencilId, 'screenHomeMobile');
+
+  // Palette excludes the board background and sorts by frequency.
+  const palette = scenePalette(elements, '#0e0e10');
+  assert.ok(palette.length > 0);
+  assert.ok(palette.some((item) => item.hex === '#f4f4f5'));
+  assert.ok(!palette.some((item) => item.hex === '#0e0e10'));
+  for (let i = 1; i < palette.length; i += 1) assert.ok(palette[i - 1].count >= palette[i].count);
+
+  // Development prompt names screens and gives implementation rules.
+  const design = { title: 'Maquette deux écrans', width: 1600, height: 1000, background: '#0e0e10', scene: { elements } };
+  const fr = buildDevPrompt(design, 'fr');
+  assert.match(fr, /Spécification de développement — Maquette deux écrans/);
+  assert.match(fr, /Accueil · bureau/);
+  assert.match(fr, /Accueil · mobile/);
+  assert.match(fr, /Écran 1/);
+  assert.match(fr, /Règles de mise en œuvre/);
+  assert.match(fr, /#F4F4F5/);
+  const en = buildDevPrompt(design, 'en');
+  assert.match(en, /Development specification — Maquette deux écrans/);
+  assert.match(en, /Home · desktop/);
+  assert.match(en, /Implementation rules/);
 });

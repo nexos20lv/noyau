@@ -7,6 +7,7 @@ import {
   Copy,
   Download,
   Eraser,
+  FileCode2,
   Hand,
   Highlighter,
   LayoutGrid,
@@ -14,6 +15,7 @@ import {
   Minus,
   MousePointer2,
   Pencil,
+  Play,
   Plus,
   Redo2,
   Search,
@@ -28,7 +30,9 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import DesignCanvas from './DesignCanvas.jsx';
+import DesignDevPromptModal from './DesignDevPromptModal.jsx';
 import DesignExportModal from './DesignExportModal.jsx';
+import DesignPresentation from './DesignPresentation.jsx';
 import { Modal } from './ui.jsx';
 import { useToast } from './Toast.jsx';
 import { api, describeError, isAuthError } from '../lib/api.js';
@@ -41,8 +45,10 @@ import {
   sceneToPngDataUrl,
   sceneToSvg,
   textLayout,
+  translateElement,
 } from '../lib/design.js';
 import { STENCILS, STENCIL_CATEGORIES, buildStencil } from '../lib/designStencils.js';
+import { findScreens, scenePalette } from '../lib/designSpec.js';
 import { useI18n } from '../lib/i18n.jsx';
 
 const TOOLS = [
@@ -146,6 +152,8 @@ export default function DesignEditor({ design, onExit, onSavedMeta, onAuthLost }
   const [scalePercent, setScalePercent] = useState(100);
   const [panelOpen, setPanelOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
+  const [devPromptOpen, setDevPromptOpen] = useState(false);
+  const [presentOpen, setPresentOpen] = useState(false);
   const [textRequest, setTextRequest] = useState(null);
   const [libraryOpen, setLibraryOpen] = useState(false);
   const [libraryQuery, setLibraryQuery] = useState('');
@@ -191,6 +199,13 @@ export default function DesignEditor({ design, onExit, onSavedMeta, onAuthLost }
     }
     return map;
   }, []);
+
+  const screens = useMemo(() => findScreens(elements), [elements]);
+  const selectedIsScreen = useMemo(
+    () => Boolean(selected?.groupId) && screens.some((screen) => screen.id === selected.groupId),
+    [screens, selected],
+  );
+  const boardPalette = useMemo(() => scenePalette(elements, background), [elements, background]);
 
   const libraryItems = useMemo(() => {
     const query = libraryQuery.trim().toLowerCase();
@@ -400,6 +415,26 @@ export default function DesignEditor({ design, onExit, onSavedMeta, onAuthLost }
     setTool('select');
   };
 
+  const handleDuplicateScreen = () => {
+    if (!selected || !selectedGroup.length) return;
+    const bounds = elementsBounds(selectedGroup);
+    const gap = 80;
+    const dx = bounds.w + gap;
+    const nextGroupId = newId();
+    const copies = selectedGroup.map((el) => ({
+      ...translateElement(el, dx, 0),
+      id: newId(),
+      groupId: nextGroupId,
+    }));
+    const newRight = bounds.x + bounds.w + dx;
+    if (newRight + 40 > width) {
+      setWidth(Math.min(4096, Math.ceil((newRight + 40) / 10) * 10));
+      window.setTimeout(() => canvasRef.current?.fit(), 80);
+    }
+    commit([...elementsRef.current, ...copies], { selectId: copies[0].id });
+    setTool('select');
+  };
+
   const handleLayer = (dir) => {
     if (!selected || !selectedGroup.length) return;
     const ids = new Set(selectedGroup.map((el) => el.id));
@@ -569,6 +604,22 @@ export default function DesignEditor({ design, onExit, onSavedMeta, onAuthLost }
           >
             <LayoutGrid size={15} aria-hidden="true" />
             <span>{t('design.library.button')}</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm design-devprompt-toggle"
+            onClick={() => setDevPromptOpen(true)}
+          >
+            <FileCode2 size={15} aria-hidden="true" />
+            <span>{t('design.devPrompt.button')}</span>
+          </button>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm design-present-toggle"
+            onClick={() => setPresentOpen(true)}
+          >
+            <Play size={15} aria-hidden="true" />
+            <span>{t('design.present.button')}</span>
           </button>
           <button
             type="button"
@@ -813,6 +864,31 @@ export default function DesignEditor({ design, onExit, onSavedMeta, onAuthLost }
             </div>
           </section>
 
+          <section className="design-section design-scene-palette">
+            <span className="mono-label">{t('design.panel.scenePalette')}</span>
+            {boardPalette.length ? (
+              <>
+                <div className="design-swatches">
+                  {boardPalette.map(({ hex, count }) => (
+                    <button
+                      key={hex}
+                      type="button"
+                      className={`design-swatch ${color.toLowerCase() === hex ? 'is-active' : ''}`}
+                      style={{ background: hex }}
+                      onClick={() => handlePalette(hex)}
+                      aria-label={`${hex} · ${t('design.panel.scenePaletteUses', { count })}`}
+                      aria-pressed={color.toLowerCase() === hex}
+                      title={`${hex} · ${count}`}
+                    />
+                  ))}
+                </div>
+                <p className="design-panel-hint">{t('design.panel.scenePaletteHint')}</p>
+              </>
+            ) : (
+              <p className="design-panel-hint">{t('design.panel.scenePaletteEmpty')}</p>
+            )}
+          </section>
+
           <section className="design-section design-selection">
             <span className="mono-label">{t('design.panel.selection')}</span>
             {selected ? (
@@ -828,6 +904,12 @@ export default function DesignEditor({ design, onExit, onSavedMeta, onAuthLost }
                     <Copy size={13} aria-hidden="true" />
                     <span>{t('design.panel.duplicate')}</span>
                   </button>
+                  {selectedIsScreen && (
+                    <button type="button" className="btn btn-sm btn-ghost" onClick={handleDuplicateScreen}>
+                      <Copy size={13} aria-hidden="true" />
+                      <span>{t('design.panel.duplicateScreen')}</span>
+                    </button>
+                  )}
                   <button type="button" className="btn btn-sm btn-ghost" onClick={() => handleLayer('front')}>
                     {t('design.panel.bringFront')}
                   </button>
@@ -863,6 +945,20 @@ export default function DesignEditor({ design, onExit, onSavedMeta, onAuthLost }
         <DesignExportModal
           design={{ title: title.trim() || design.title, width, height, background, scene: { elements } }}
           onClose={() => setExportOpen(false)}
+        />
+      )}
+
+      {devPromptOpen && (
+        <DesignDevPromptModal
+          design={{ title: title.trim() || design.title, width, height, background, scene: { elements } }}
+          onClose={() => setDevPromptOpen(false)}
+        />
+      )}
+
+      {presentOpen && (
+        <DesignPresentation
+          design={{ title: title.trim() || design.title, width, height, background, scene: { elements } }}
+          onClose={() => setPresentOpen(false)}
         />
       )}
     </div>

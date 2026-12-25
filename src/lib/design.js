@@ -251,6 +251,57 @@ export function resizeGroup(elements, dx, dy, minSize = 12) {
   return elements.map((el) => scaleElementFrom(el, bounds, sx, sy));
 }
 
+/**
+ * Magnetic snapping for a move gesture. Returns the adjusted delta and the
+ * guide lines (in world coordinates) to draw while dragging.
+ */
+export function snapMove(elements, moving, dx, dy, board, threshold = 8) {
+  const movingIds = new Set(moving.map((el) => el.id));
+  const moved = moving.map((el) => translateElement(el, dx, dy));
+  const b = elementsBounds(moved);
+  const targetsX = [0, board.w / 2, board.w];
+  const targetsY = [0, board.h / 2, board.h];
+  const seenGroups = new Set();
+  for (const el of elements) {
+    if (movingIds.has(el.id)) continue;
+    if (el.groupId) {
+      if (seenGroups.has(el.groupId)) continue;
+      seenGroups.add(el.groupId);
+      const group = elements.filter((item) => item.groupId === el.groupId);
+      if (group.some((item) => movingIds.has(item.id))) continue;
+      const gb = elementsBounds(group);
+      targetsX.push(gb.x, gb.x + gb.w / 2, gb.x + gb.w);
+      targetsY.push(gb.y, gb.y + gb.h / 2, gb.y + gb.h);
+    } else {
+      const eb = elementBounds(el);
+      targetsX.push(eb.x, eb.x + eb.w / 2, eb.x + eb.w);
+      targetsY.push(eb.y, eb.y + eb.h / 2, eb.y + eb.h);
+    }
+  }
+  const pick = (positions, targets) => {
+    let best = null;
+    for (const position of positions) {
+      for (const target of targets) {
+        const diff = target - position;
+        if (Math.abs(diff) <= threshold && (!best || Math.abs(diff) < Math.abs(best.diff))) {
+          best = { diff, line: target };
+        }
+      }
+    }
+    return best;
+  };
+  const bestX = pick([b.x, b.x + b.w / 2, b.x + b.w], targetsX);
+  const bestY = pick([b.y, b.y + b.h / 2, b.y + b.h], targetsY);
+  return {
+    dx: dx + (bestX?.diff ?? 0),
+    dy: dy + (bestY?.diff ?? 0),
+    guides: {
+      x: bestX ? [bestX.line] : [],
+      y: bestY ? [bestY.line] : [],
+    },
+  };
+}
+
 export function hitTestScene(elements, point, tolerance = 6) {
   for (let i = elements.length - 1; i >= 0; i -= 1) {
     if (hitTestElement(elements[i], point, tolerance)) return elements[i];
