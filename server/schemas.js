@@ -469,6 +469,7 @@ export const designCreateSchema = z
     height: z.number().int().min(320).max(4096).default(1000),
     background: colorSchema.default('#0e0e10'),
     scene: designSceneSchema.default({ elements: [] }),
+    projectId: z.number().int().positive().nullable().optional(),
   })
   .strict();
 
@@ -478,6 +479,7 @@ export const designUpdateSchema = z
     width: z.number().int().min(320).max(4096).optional(),
     height: z.number().int().min(320).max(4096).optional(),
     background: colorSchema.optional(),
+    projectId: z.number().int().positive().nullable().optional(),
     scene: designSceneSchema.optional(),
     thumbnail: z
       .string()

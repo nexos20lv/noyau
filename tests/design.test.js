@@ -276,3 +276,49 @@ test('NOYAU — composants liés, flux et PDF multi-pages', () => {
   const xrefAt = Number(text.slice(text.lastIndexOf('startxref') + 10).trim().split('\n')[0]);
   assert.equal(text.slice(xrefAt, xrefAt + 4), 'xref');
 });
+
+test("NOYAU — design : planches liées à un projet", async (t) => {
+  const srv = await startServer();
+  t.after(async () => {
+    await srv.stop();
+    srv.cleanup();
+  });
+  const session = await loginDev(srv.base);
+  const ui = (urlPath, options = {}) => call(srv.base, urlPath, { cookie: session.cookie, csrf: session.csrf, ...options });
+
+  const project = await ui('/api/app/projects', { method: 'POST', body: { name: 'Projet Planche', color: '#2ea043' } });
+  assert.equal(project.status, 201);
+  const projectId = project.json.data.id;
+
+  const created = await ui('/api/app/designs', {
+    method: 'POST',
+    body: { title: 'Planche liée', width: 1600, height: 1000, background: '#0e0e10', scene: { elements: [] }, projectId },
+  });
+  assert.equal(created.status, 201);
+  assert.equal(created.json.data.projectId, projectId);
+  assert.equal(created.json.data.projectName, 'Projet Planche');
+  assert.equal(created.json.data.projectColor, '#2ea043');
+  const designId = created.json.data.id;
+
+  const list = await ui('/api/app/designs');
+  assert.equal(list.status, 200);
+  const listed = list.json.data.find((item) => item.id === designId);
+  assert.equal(listed.projectColor, '#2ea043');
+  assert.equal(listed.projectName, 'Projet Planche');
+
+  const colorChanged = await ui(`/api/app/projects/${projectId}`, { method: 'PATCH', body: { color: '#f85149' } });
+  assert.equal(colorChanged.status, 200);
+  const detail = await ui(`/api/app/designs/${designId}`);
+  assert.equal(detail.json.data.projectColor, '#f85149');
+
+  const detached = await ui(`/api/app/designs/${designId}`, { method: 'PATCH', body: { projectId: null } });
+  assert.equal(detached.status, 200);
+  assert.equal(detached.json.data.projectId, null);
+  assert.equal(detached.json.data.projectColor, null);
+
+  const missing = await ui('/api/app/designs', {
+    method: 'POST',
+    body: { title: 'Planche orpheline', width: 1600, height: 1000, background: '#0e0e10', scene: { elements: [] }, projectId: 99999 },
+  });
+  assert.equal(missing.status, 404);
+});

@@ -234,6 +234,7 @@ CREATE TABLE IF NOT EXISTS designs (
   background TEXT NOT NULL DEFAULT '#0e0e10',
   scene TEXT NOT NULL DEFAULT '{}',
   thumbnail TEXT,
+  project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL
 ) STRICT;
@@ -258,8 +259,14 @@ const projectColumns = db.prepare('PRAGMA table_info(projects)').all().map((colu
 if (!projectColumns.includes('color')) {
   db.exec("ALTER TABLE projects ADD COLUMN color TEXT NOT NULL DEFAULT '#8957e5'");
 }
+// Migration v7 : rattachement des planches design à un projet (couleur du projet sur la planche).
+const designColumns = db.prepare('PRAGMA table_info(designs)').all().map((column) => column.name);
+if (!designColumns.includes('project_id')) {
+  db.exec('ALTER TABLE designs ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL');
+}
+db.exec('CREATE INDEX IF NOT EXISTS idx_designs_project ON designs(project_id)');
 const schemaVersion = db.pragma('user_version', { simple: true });
-if (schemaVersion < 6) db.pragma('user_version = 6');
+if (schemaVersion < 7) db.pragma('user_version = 7');
 
 const transactionHooks = new AsyncLocalStorage();
 

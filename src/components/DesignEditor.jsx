@@ -134,12 +134,13 @@ function TextEntryModal({ request, color, fontSize, onCancel, onSubmit }) {
   );
 }
 
-export default function DesignEditor({ design, onExit, onSavedMeta, onAuthLost }) {
+export default function DesignEditor({ design, projects = [], onExit, onSavedMeta, onAuthLost }) {
   const { t, lang } = useI18n();
   const { push } = useToast();
   const canvasRef = useRef(null);
 
   const [title, setTitle] = useState(design.title);
+  const [projectId, setProjectId] = useState(design.projectId ?? null);
   const [width, setWidth] = useState(design.width);
   const [height, setHeight] = useState(design.height);
   const [background, setBackground] = useState(design.background);
@@ -164,14 +165,14 @@ export default function DesignEditor({ design, onExit, onSavedMeta, onAuthLost }
   const elementsRef = useRef(elements);
   const pastRef = useRef([]);
   const futureRef = useRef([]);
-  const docRef = useRef({ title, width, height, background, elements });
+  const docRef = useRef({ title, width, height, background, elements, projectId });
   const timerRef = useRef(null);
   const savingRef = useRef(false);
   const pendingRef = useRef(false);
   const initialRef = useRef(true);
   const mountedRef = useRef(true);
 
-  docRef.current = { title, width, height, background, elements };
+  docRef.current = { title, width, height, background, elements, projectId };
   elementsRef.current = elements;
 
   const selected = useMemo(
@@ -292,6 +293,7 @@ export default function DesignEditor({ design, onExit, onSavedMeta, onAuthLost }
           background: doc.background,
           scene: { elements: doc.elements },
           thumbnail,
+          projectId: doc.projectId ?? null,
         },
       });
       if (mountedRef.current) setSaveState('saved');
@@ -359,7 +361,7 @@ export default function DesignEditor({ design, onExit, onSavedMeta, onAuthLost }
       return;
     }
     scheduleSave();
-  }, [elements, title, width, height, background, scheduleSave]);
+  }, [elements, title, width, height, background, projectId, scheduleSave]);
 
   const handleExit = async () => {
     window.clearTimeout(timerRef.current);
@@ -638,6 +640,8 @@ export default function DesignEditor({ design, onExit, onSavedMeta, onAuthLost }
     error: t('design.save.error'),
   }[saveState];
 
+  const project = projectId !== null ? projects.find((item) => item.id === projectId) ?? null : null;
+  const projectColor = project?.color ?? (projectId !== null ? design.projectColor : null) ?? null;
   const canUndo = pastRef.current.length > 0;
   const canRedo = futureRef.current.length > 0;
   void historyTick;
@@ -660,6 +664,20 @@ export default function DesignEditor({ design, onExit, onSavedMeta, onAuthLost }
               aria-label={t('design.boardTitleAria')}
               placeholder={t('design.untitled')}
             />
+          </label>
+          <label className="design-project-field" style={projectColor ? { '--project-color': projectColor } : undefined}>
+            {projectColor && <span className="project-color-chip" aria-hidden="true" />}
+            <span className="sr-only">{t('design.project')}</span>
+            <select
+              value={projectId ?? ''}
+              onChange={(event) => setProjectId(event.target.value ? Number(event.target.value) : null)}
+              aria-label={t('design.project')}
+            >
+              <option value="">{t('design.noProject')}</option>
+              {projects.map((item) => (
+                <option key={item.id} value={String(item.id)}>{item.name}</option>
+              ))}
+            </select>
           </label>
           <span className={`design-save is-${saveState}`} role="status">
             {saveState === 'saved' && <Check size={12} aria-hidden="true" />}

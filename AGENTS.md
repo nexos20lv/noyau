@@ -48,7 +48,7 @@ Après une modification de `bin/`, `cli/` ou `shared/mcp.js`, lancez `npm run sy
 | `server/index.js` | Démarrage, écoute, planificateurs, arrêt propre `SIGTERM`/`SIGINT`. |
 | `server/app.js` | Assemblage Express, Helmet/CSP, montage des routeurs, fallback SPA, gestionnaire d'erreurs. |
 | `server/config.js` | Lecture et normalisation des variables d'environnement, avertissements. |
-| `server/db.js` | Schéma SQLite (version 6 : projets avec couleur, tâches, notes, sécurité, webhooks sortants, planches design), migrations au démarrage, `transaction()`/`afterCommit()`, `closeDatabase()`. |
+| `server/db.js` | Schéma SQLite (version 7 : projets avec couleur, planches liées à un projet, tâches, notes, sécurité, webhooks sortants, planches design), migrations au démarrage, `transaction()`/`afterCommit()`, `closeDatabase()`. |
 | `server/auth.js` | Sessions (IP, user-agent), défis de connexion 2FA, CSRF, états OAuth, hachage de jetons. |
 | `server/middleware.js` | `requireSession`, `requireCsrf`, `requireApiAuth`, `requireScope`, CORS, audit, limiteur. |
 | `server/routes/` | Routeurs : `auth` (OAuth, 2FA), `app` (UI, sécurité, sessions, webhooks, statistiques), `v1` (API agents), `mcp`, `share`, `webhooks`. |
@@ -93,7 +93,7 @@ Pour l'architecture détaillée, voir [ARCHITECTURE.md](ARCHITECTURE.md).
 - Ajouter le `CREATE TABLE IF NOT EXISTS` ou l'`ALTER TABLE` dans `server/db.js`.
 - Conserver les contraintes `STRICT`, `CHECK` et `FOREIGN KEY` cohérentes.
 - Ne jamais supprimer de colonne ou de table existante sans migration explicite.
-- Mettre à jour `PRAGMA user_version` dans `server/db.js` quand le schéma change (version actuelle : `6`).
+- Mettre à jour `PRAGMA user_version` dans `server/db.js` quand le schéma change (version actuelle : `7`).
 
 ### Nouvelle chaîne d'interface
 

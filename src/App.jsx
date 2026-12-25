@@ -273,7 +273,7 @@ function Root() {
         />
         <Route
           path="/design"
-          element={<Design onAuthLost={onAuthLost} />}
+          element={<Design onAuthLost={onAuthLost} projects={bootstrap?.projects ?? []} />}
         />
         <Route
           path="/today"

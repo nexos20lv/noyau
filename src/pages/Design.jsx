@@ -11,7 +11,7 @@ import { useI18n } from '../lib/i18n.jsx';
 
 const MAX_IMPORT_BYTES = 2 * 1024 * 1024;
 
-export default function Design({ onAuthLost }) {
+export default function Design({ onAuthLost, projects = [] }) {
   const { t, lang } = useI18n();
   const { push } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -24,6 +24,8 @@ export default function Design({ onAuthLost }) {
   const [createOpen, setCreateOpen] = useState(false);
   const [newTitle, setNewTitle] = useState('');
   const [newPreset, setNewPreset] = useState('desktop');
+  const [newProjectId, setNewProjectId] = useState('');
+  const [projectOptions, setProjectOptions] = useState(projects);
   const [creating, setCreating] = useState(false);
   const [formError, setFormError] = useState('');
   const [deleteId, setDeleteId] = useState(null);
@@ -37,6 +39,9 @@ export default function Design({ onAuthLost }) {
     try {
       const data = await api('/api/app/designs');
       setDesigns(data);
+      api('/api/app/bootstrap')
+        .then((boot) => setProjectOptions(boot.projects ?? []))
+        .catch(() => {});
     } catch (error) {
       if (isAuthError(error)) {
         onAuthLost(error);
@@ -97,6 +102,9 @@ export default function Design({ onAuthLost }) {
           background: updated.background,
           thumbnail: updated.thumbnail,
           updatedAt: updated.updatedAt,
+          projectId: updated.projectId ?? null,
+          projectName: updated.projectName ?? null,
+          projectColor: updated.projectColor ?? null,
           elementCount: updated.scene?.elements?.length ?? item.elementCount,
         }
         : item
@@ -123,11 +131,13 @@ export default function Design({ onAuthLost }) {
           height: preset.height,
           background: '#0e0e10',
           scene: { elements: [] },
+          projectId: newProjectId ? Number(newProjectId) : null,
         },
       });
       setCreateOpen(false);
       setNewTitle('');
       setNewPreset('desktop');
+      setNewProjectId('');
       setDesigns((previous) => [{ ...created, elementCount: 0 }, ...previous]);
       push(t('design.created'));
       openBoard(created.id);
@@ -216,6 +226,7 @@ export default function Design({ onAuthLost }) {
       <DesignEditor
         key={active.id}
         design={active}
+        projects={projectOptions}
         onExit={handleExit}
         onSavedMeta={handleSavedMeta}
         onAuthLost={onAuthLost}
@@ -295,7 +306,11 @@ export default function Design({ onAuthLost }) {
       ) : (
         <div className="design-grid">
           {designs.map((item) => (
-            <article key={item.id} className="design-card">
+            <article
+              key={item.id}
+              className={`design-card${item.projectColor ? ' has-project' : ''}`}
+              style={item.projectColor ? { '--project-color': item.projectColor } : undefined}
+            >
               <button type="button" className="design-card-main" onClick={() => openBoard(item.id)} aria-label={`${t('design.openBoard')} — ${item.title}`}>
                 <span className="design-card-preview">
                   {item.thumbnail
@@ -304,6 +319,12 @@ export default function Design({ onAuthLost }) {
                 </span>
                 <span className="design-card-text">
                   <strong>{item.title}</strong>
+                  {item.projectName && (
+                    <span className="mono design-card-meta design-card-project">
+                      <span className="project-color-chip" style={{ background: item.projectColor ?? '#8957e5' }} aria-hidden="true" />
+                      {item.projectName}
+                    </span>
+                  )}
                   <span className="mono design-card-meta">
                     {item.width}×{item.height} · {t('design.elementCount', { count: item.elementCount ?? 0 })}
                   </span>
@@ -369,6 +390,15 @@ export default function Design({ onAuthLost }) {
                 placeholder={t('design.create.namePlaceholder')}
                 autoFocus
               />
+            </label>
+            <label className="field">
+              <span className="field-label">{t('design.create.project')}</span>
+              <select value={newProjectId} onChange={(event) => setNewProjectId(event.target.value)}>
+                <option value="">{t('design.noProject')}</option>
+                {projectOptions.map((project) => (
+                  <option key={project.id} value={String(project.id)}>{project.name}</option>
+                ))}
+              </select>
             </label>
             <div className="field">
               <span className="field-label">{t('design.create.preset')}</span>

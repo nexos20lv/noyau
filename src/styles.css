@@ -8805,3 +8805,65 @@ a.repo-item-title:hover {
     height: 40px;
   }
 }
+
+/* ---------- Planches liées à un projet ---------- */
+
+.design-card.has-project {
+  position: relative;
+}
+
+.design-card.has-project::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 1;
+  width: 3px;
+  background: var(--project-color, var(--accent));
+  pointer-events: none;
+}
+
+.design-card-project {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.design-project-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 190px;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.design-project-field select {
+  min-width: 0;
+  max-width: 150px;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.design-project-field .project-color-chip {
+  background: var(--project-color, var(--accent));
+}
+
+@media (max-width: 760px) {
+  .design-project-field {
+    max-width: none;
+  }
+
+  .design-project-field select {
+    max-width: 110px;
+  }
+}
