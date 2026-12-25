@@ -9186,6 +9186,10 @@ html[data-theme="light"] .field textarea::placeholder {
   color: var(--muted-2);
 }
 
+html[data-theme="light"] .board-col.is-dragover {
+  background: var(--panel-raised);
+}
+
 html[data-theme="light"] .today-flag.is-overdue,
 html[data-theme="light"] .task-due.is-overdue,
 html[data-theme="light"] .activity-action.is-deleted,
@@ -9780,4 +9784,23 @@ html[data-theme="light"] .activity-action.is-moved {
 
 .design-piece-hint {
   margin-top: 8px;
+}
+
+
+/* ==========================================================================
+   Espace design — lisibilité du dialogue de texte
+   ========================================================================== */
+
+.design-text-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.design-text-swatch {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border: 1px solid var(--line-strong);
 }

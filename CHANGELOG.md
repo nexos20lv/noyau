@@ -35,6 +35,10 @@ Toutes les modifications notables de NOYAU sont documentées dans ce fichier. Le
 - `DESIGN.md`, `ARCHITECTURE.md`, `API.md`, `README.md`, `README.fr.md` : documentation de l’espace design et de la PWA.
 - **Lot 7** : corps des routes design porté à 4 Mo (`server/routes/app.js`), schémas Zod des éléments design étendus (`server/schemas.js`, clé `validation.designImage`), documentation de l’espace design v2 (`DESIGN.md` section 15, `API.md` section 13, READMEs).
 
+### Corrigé
+
+- **Dialogue de modification du texte (espace design)** : la zone de saisie reprenait la couleur de l’élément (souvent `#0e0e10` pour un texte de bouton), ce qui donnait du texte noir sur fond noir en thème sombre, et du texte clair sur fond clair en thème clair. La zone de saisie utilise désormais la couleur de texte de l’interface ; la couleur et la taille réelles de l’élément ciblé restent affichées avec un carré de prévisualisation (y compris quand le texte fait partie d’un groupe sélectionné). Le fond de colonne en cours de glisser-déposer respecte aussi le thème clair (contraste du texte corrigé).
+
 ## [1.4.0] — 2026-12-22
 
 ### Ajouté

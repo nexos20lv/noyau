@@ -161,10 +161,17 @@ function TextEntryModal({ request, color, fontSize, onCancel, onSubmit }) {
             placeholder={t('design.text.placeholder')}
             rows={4}
             maxLength={4000}
-            style={{ color, fontSize: isNote ? Math.min(fontSize, 24) : fontSize, fontFamily: 'var(--font-sans)' }}
+            style={{ fontSize: isNote ? Math.min(fontSize, 24) : fontSize, fontFamily: 'var(--font-sans)' }}
           />
         </label>
-        <p className="mono-label">{isNote ? NOTE_FILL.toUpperCase() : color.toUpperCase()} · {isNote ? Math.min(fontSize, 24) : fontSize} PX</p>
+        <p className="mono-label design-text-meta">
+          <span
+            className="design-text-swatch"
+            style={{ background: isNote ? NOTE_FILL : color }}
+            aria-hidden="true"
+          />
+          <span>{isNote ? NOTE_FILL.toUpperCase() : color.toUpperCase()} · {isNote ? Math.min(fontSize, 24) : fontSize} PX</span>
+        </p>
       </form>
     </Modal>
   );
@@ -221,6 +228,7 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
 
   const selectedEls = useMemo(() => selectionElements(elements, selectedIds), [elements, selectedIds]);
   const single = selectedEls.length === 1 ? selectedEls[0] : null;
+  const textTarget = textRequest?.elId ? (elements.find((el) => el.id === textRequest.elId) ?? null) : null;
   const selectedComponentId = selectedEls.find((el) => el.componentId)?.componentId ?? null;
   const componentCopies = useMemo(() => {
     if (!selectedComponentId) return 0;
@@ -1284,8 +1292,8 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
       {textRequest && (
         <TextEntryModal
           request={textRequest}
-          color={textRequest.type === 'note' ? '#f4f4f5' : (single?.color ?? color)}
-          fontSize={single?.fontSize ?? fontSize}
+          color={textRequest.type === 'note' ? '#f4f4f5' : (textTarget?.color ?? single?.color ?? color)}
+          fontSize={textTarget?.fontSize ?? single?.fontSize ?? fontSize}
           onCancel={() => setTextRequest(null)}
           onSubmit={handleTextSubmit}
         />
