@@ -12,6 +12,7 @@ import Workspace from './pages/Workspace.jsx';
 import ApiAccess from './pages/ApiAccess.jsx';
 import Settings from './pages/Settings.jsx';
 import Design from './pages/Design.jsx';
+import Today from './pages/Today.jsx';
 import SharedView from './pages/SharedView.jsx';
 
 function BootScreen({ error, onRetry }) {
@@ -273,6 +274,16 @@ function Root() {
         <Route
           path="/design"
           element={<Design onAuthLost={onAuthLost} />}
+        />
+        <Route
+          path="/today"
+          element={(
+            <Today
+              bootstrap={bootstrap}
+              liveRevision={liveRevision}
+              onAuthLost={onAuthLost}
+            />
+          )}
         />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

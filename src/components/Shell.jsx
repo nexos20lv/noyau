@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { LogOut, Menu, PenTool, RefreshCw, Search, ShieldCheck, X } from 'lucide-react';
+import { CalendarDays, LogOut, Menu, PenTool, RefreshCw, Search, ShieldCheck, X } from 'lucide-react';
 import { Brand } from './Brand.jsx';
 import InstallButton from './InstallButton.jsx';
 import LanguageSwitch from './LanguageSwitch.jsx';
@@ -57,6 +57,7 @@ export default function Shell({ user, bootstrap, onLogout, onAuthLost, children 
   const inApi = location.pathname.startsWith('/api-access');
   const inSettings = location.pathname.startsWith('/settings');
   const inDesign = location.pathname.startsWith('/design');
+  const inToday = location.pathname.startsWith('/today');
   const currentProjectId = Number(location.pathname.match(/^\/projects\/(\d+)/)?.[1]) || null;
 
   useEffect(() => {
@@ -86,8 +87,9 @@ export default function Shell({ user, bootstrap, onLogout, onAuthLost, children 
     if (inApi) document.title = t('meta.apiTitle');
     else if (inSettings) document.title = t('meta.settingsTitle');
     else if (inDesign) document.title = t('meta.designTitle');
+    else if (inToday) document.title = t('meta.todayTitle');
     else document.title = t('meta.homeTitle');
-  }, [inApi, inProjects, inSettings, inDesign, t]);
+  }, [inApi, inProjects, inSettings, inDesign, inToday, t]);
 
   useEffect(() => {
     const handleKeyDown = (event) => {
@@ -123,7 +125,7 @@ export default function Shell({ user, bootstrap, onLogout, onAuthLost, children 
         <div className="sidebar-scroll">
           <div className="side-label">
             <span>{t('shell.control')}</span>
-            <span>01—04</span>
+            <span>01—05</span>
           </div>
           <nav className="side-nav" aria-label={t('shell.sectionsAria')}>
             <Link to="/" className={`nav-item ${inProjects ? 'is-active' : ''}`} aria-current={inProjects ? 'page' : undefined}>
@@ -145,6 +147,11 @@ export default function Shell({ user, bootstrap, onLogout, onAuthLost, children 
               <span className="nav-idx">04</span>
               <span className="nav-label">{t('shell.design')}</span>
               <span className="nav-count nav-count-icon" aria-hidden="true"><PenTool size={14} /></span>
+            </Link>
+            <Link to="/today" className={`nav-item ${inToday ? 'is-active' : ''}`} aria-current={inToday ? 'page' : undefined}>
+              <span className="nav-idx">05</span>
+              <span className="nav-label">{t('shell.today')}</span>
+              <span className="nav-count nav-count-icon" aria-hidden="true"><CalendarDays size={14} /></span>
             </Link>
           </nav>
 

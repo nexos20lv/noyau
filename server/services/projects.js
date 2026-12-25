@@ -14,6 +14,7 @@ const PROJECT_FIELD_LABELS = {
   localUrl: 'URL locale',
   port: 'port',
   status: 'statut',
+  color: 'couleur',
 };
 
 function stripCounts(project) {
@@ -49,6 +50,7 @@ function mapProject(row) {
     localUrl: row.local_url,
     port: row.port,
     status: row.status,
+    color: row.color ?? '#8957e5',
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     archivedAt: row.archived_at,
@@ -170,8 +172,8 @@ export const createProject = transaction((data, context = {}) => {
   const result = db
     .prepare(
       `INSERT INTO projects
-        (name, slug, description, stack, repo_url, local_url, port, status, created_at, updated_at, archived_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (name, slug, description, stack, repo_url, local_url, port, status, color, created_at, updated_at, archived_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       data.name,
@@ -182,6 +184,7 @@ export const createProject = transaction((data, context = {}) => {
       data.localUrl ?? null,
       data.port ?? null,
       status,
+      data.color ?? '#8957e5',
       timestamp,
       timestamp,
       status === 'ARCHIVED' ? timestamp : null,
@@ -226,6 +229,7 @@ export const updateProject = transaction((id, data, context = {}) => {
   if (has(data, 'repoUrl')) add('repo_url', data.repoUrl ?? null);
   if (has(data, 'localUrl')) add('local_url', data.localUrl ?? null);
   if (has(data, 'port')) add('port', data.port ?? null);
+  if (has(data, 'color') && data.color !== undefined) add('color', data.color);
   if (has(data, 'status') && data.status !== undefined) {
     add('status', data.status);
     if (data.status === 'ARCHIVED' && existing.status !== 'ARCHIVED') add('archived_at', timestamp);
@@ -271,7 +275,7 @@ export const restoreProjectSnapshot = transaction((snapshot) => {
   db.prepare(
     `UPDATE projects
      SET name = ?, slug = ?, description = ?, stack = ?, repo_url = ?, local_url = ?, port = ?,
-         status = ?, archived_at = ?, updated_at = ?
+         status = ?, color = ?, archived_at = ?, updated_at = ?
      WHERE id = ?`,
   ).run(
     snapshot.name,
@@ -282,6 +286,7 @@ export const restoreProjectSnapshot = transaction((snapshot) => {
     snapshot.localUrl ?? null,
     snapshot.port ?? null,
     snapshot.status ?? 'ACTIVE',
+    snapshot.color ?? '#8957e5',
     snapshot.archivedAt ?? null,
     timestamp,
     snapshot.id,

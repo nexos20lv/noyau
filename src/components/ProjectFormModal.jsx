@@ -25,6 +25,8 @@ function validHttpUrl(value) {
   }
 }
 
+const PROJECT_COLORS = ['#8957e5', '#2f81f7', '#2ea043', '#d29922', '#f85149', '#db61a2', '#56d4dd', '#f4f4f5'];
+
 export default function ProjectFormModal({ project = null, onClose, onSaved, onAuthLost }) {
   const { t } = useI18n();
   const isEdit = Boolean(project);
@@ -36,6 +38,7 @@ export default function ProjectFormModal({ project = null, onClose, onSaved, onA
     repoUrl: project?.repoUrl ?? '',
     localUrl: project?.localUrl ?? '',
     port: project?.port != null ? String(project.port) : '',
+    color: project?.color ?? PROJECT_COLORS[0],
   });
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -74,6 +77,7 @@ export default function ProjectFormModal({ project = null, onClose, onSaved, onA
       repoUrl: repoUrl || null,
       localUrl: localUrl || null,
       port,
+      color: /^#[0-9a-fA-F]{6}$/.test(form.color) ? form.color.toLowerCase() : PROJECT_COLORS[0],
     };
     if (slug) payload.slug = slug;
 
@@ -156,6 +160,33 @@ export default function ProjectFormModal({ project = null, onClose, onSaved, onA
             placeholder={t('projectForm.descriptionPlaceholder')}
           />
         </label>
+
+        <div className="field">
+          <span className="field-label">{t('projectForm.colorLabel')}</span>
+          <div className="project-color-picker" role="group" aria-label={t('projectForm.colorLabel')}>
+            {PROJECT_COLORS.map((value) => (
+              <button
+                key={value}
+                type="button"
+                className={`project-color-swatch ${form.color.toLowerCase() === value ? 'is-active' : ''}`}
+                style={{ background: value }}
+                onClick={() => setForm((current) => ({ ...current, color: value }))}
+                aria-label={value}
+                aria-pressed={form.color.toLowerCase() === value}
+                title={value}
+              />
+            ))}
+            <label className="project-color-swatch project-color-custom" title={t('projectForm.colorCustom')}>
+              <input
+                type="color"
+                value={form.color}
+                onChange={update('color')}
+                aria-label={t('projectForm.colorCustom')}
+              />
+              <span aria-hidden="true">+</span>
+            </label>
+          </div>
+        </div>
 
         <label className="field">
           <span className="field-label">{t('projectForm.stackLabel')} <small>{t('projectForm.stackHint')}</small></span>

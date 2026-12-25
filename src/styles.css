@@ -8598,3 +8598,210 @@ a.repo-item-title:hover {
     font-size: 16px;
   }
 }
+
+/* ---------- Lot 3 : couleur de projet, reprise, vue Aujourd'hui ---------- */
+
+.project-color-chip {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  flex: none;
+  vertical-align: middle;
+}
+
+.project-card {
+  position: relative;
+}
+
+.project-card::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 3px;
+  background: var(--project-color, var(--accent));
+}
+
+.resume-section {
+  margin: 4px 0 28px;
+}
+
+.resume-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.resume-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 64px;
+  padding: 12px 14px;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  color: var(--text);
+  text-decoration: none;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.resume-card:hover {
+  border-color: var(--accent);
+  background: var(--panel-raised);
+}
+
+.resume-card-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.resume-card-text strong {
+  overflow: hidden;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.resume-card-text .mono {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.resume-card-board {
+  grid-column: span 2;
+}
+
+.resume-board-thumb {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 76px;
+  height: 50px;
+  flex: none;
+  object-fit: cover;
+  border: 1px solid var(--line-strong);
+  background: #0e0e10;
+}
+
+.resume-board-fallback {
+  color: var(--muted-2);
+  font-size: 8px;
+  letter-spacing: 0.08em;
+}
+
+.today-card-project {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.today-activity-list {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--line);
+  background: var(--panel);
+}
+
+.today-activity-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.today-activity-row:last-child {
+  border-bottom: 0;
+}
+
+.today-activity-row:hover {
+  background: var(--panel-raised);
+}
+
+.today-activity-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  flex: 1;
+  min-width: 0;
+}
+
+.today-activity-main strong {
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.today-activity-main .mono {
+  overflow: hidden;
+  color: var(--muted);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-color-picker {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.project-color-swatch {
+  position: relative;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line-strong);
+  cursor: pointer;
+}
+
+.project-color-swatch.is-active {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+
+.project-color-custom {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg);
+  color: var(--muted);
+  font-size: 16px;
+  line-height: 1;
+}
+
+.project-color-custom input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+@media (max-width: 760px) {
+  .resume-card-board {
+    grid-column: auto;
+  }
+
+  .project-color-swatch {
+    width: 40px;
+    height: 40px;
+  }
+}

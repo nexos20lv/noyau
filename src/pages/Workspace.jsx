@@ -249,6 +249,7 @@ export default function Workspace({ refreshBootstrap, onAuthLost, user, liveRevi
       <section className="workspace-head">
         <div className="workspace-main">
           <div className="workspace-tags">
+            <span className="project-color-chip" style={{ background: project.color || '#8957e5' }} aria-hidden="true" />
             <StatusTag status={project.status}>{archived ? t('status.archived') : t('status.active')}</StatusTag>
             <span className="mono workspace-slug">/{project.slug}</span>
           </div>

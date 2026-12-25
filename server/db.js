@@ -40,6 +40,7 @@ CREATE TABLE IF NOT EXISTS projects (
   local_url TEXT,
   port INTEGER CHECK (port IS NULL OR (port BETWEEN 1 AND 65535)),
   status TEXT NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'ARCHIVED')),
+  color TEXT NOT NULL DEFAULT '#8957e5',
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   archived_at TEXT
@@ -252,8 +253,13 @@ db.exec('CREATE INDEX IF NOT EXISTS idx_tasks_due ON tasks(due_date, status)');
 const sessionColumns = db.prepare('PRAGMA table_info(sessions)').all().map((column) => column.name);
 if (!sessionColumns.includes('ip')) db.exec('ALTER TABLE sessions ADD COLUMN ip TEXT');
 if (!sessionColumns.includes('user_agent')) db.exec('ALTER TABLE sessions ADD COLUMN user_agent TEXT');
+// Migration v6 : couleur de projet (étiquette reprise dans la liste, les tâches et les planches).
+const projectColumns = db.prepare('PRAGMA table_info(projects)').all().map((column) => column.name);
+if (!projectColumns.includes('color')) {
+  db.exec("ALTER TABLE projects ADD COLUMN color TEXT NOT NULL DEFAULT '#8957e5'");
+}
 const schemaVersion = db.pragma('user_version', { simple: true });
-if (schemaVersion < 5) db.pragma('user_version = 5');
+if (schemaVersion < 6) db.pragma('user_version = 6');
 
 const transactionHooks = new AsyncLocalStorage();
 

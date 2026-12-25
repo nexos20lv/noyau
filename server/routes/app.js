@@ -25,7 +25,7 @@ import { createNote, deleteNote, listNotes, updateNote } from '../services/notes
 import { createApiKey, listApiKeys, revokeApiKey } from '../services/apiKeys.js';
 import { listAuditLogs } from '../services/audit.js';
 import { searchAll } from '../services/search.js';
-import { actorFromRequest, listProjectActivity } from '../services/activity.js';
+import { actorFromRequest, listProjectActivity, listRecentActivity } from '../services/activity.js';
 import { undoActivity } from '../services/undo.js';
 import { buildExport, importData } from '../services/transfer.js';
 import { subscribeEvents } from '../services/events.js';
@@ -44,6 +44,7 @@ import { listSessions, revokeOtherSessions, revokeSession } from '../services/se
 import {
   createOutboundWebhook,
   deleteOutboundWebhook,
+  listFailedOutboundDeliveries,
   listOutboundWebhooks,
   testOutboundWebhook,
   updateOutboundWebhook,
@@ -208,7 +209,8 @@ router.get('/bootstrap', (req, res) => {
       projects,
       keys,
       auditLogs,
-      agenda: { tasks: dueTasks },
+      agenda: { tasks: dueTasks, failedWebhooks: listFailedOutboundDeliveries(10) },
+      recentActivity: listRecentActivity(12),
       stats: {
         activeProjects,
         archivedProjects,

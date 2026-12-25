@@ -109,8 +109,8 @@ export const importData = transaction((payload) => {
 
   const insertProject = db.prepare(
     `INSERT INTO projects
-      (id, name, slug, description, stack, repo_url, local_url, port, status, created_at, updated_at, archived_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (id, name, slug, description, stack, repo_url, local_url, port, status, color, created_at, updated_at, archived_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   for (const project of projects) {
     const createdAt = project.createdAt ?? timestamp;
@@ -126,6 +126,7 @@ export const importData = transaction((payload) => {
       project.localUrl ?? null,
       project.port ?? null,
       project.status ?? 'ACTIVE',
+      project.color ?? '#8957e5',
       createdAt,
       updatedAt,
       archivedAt,

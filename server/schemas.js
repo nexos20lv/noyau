@@ -82,6 +82,7 @@ const projectFields = {
   localUrl: optionalUrlSchema,
   port: portSchema,
   status: z.enum(['ACTIVE', 'ARCHIVED']).optional(),
+  color: z.string().trim().regex(/^#[0-9a-fA-F]{6}$/, 'validation.colorHex').optional(),
 };
 
 export const projectCreateSchema = z
@@ -94,6 +95,7 @@ export const projectCreateSchema = z
     localUrl: projectFields.localUrl,
     port: projectFields.port,
     status: projectFields.status.default('ACTIVE'),
+    color: projectFields.color.default('#8957e5'),
   })
   .strict();
 
@@ -107,6 +109,7 @@ export const projectUpdateSchema = z
     localUrl: projectFields.localUrl,
     port: projectFields.port,
     status: projectFields.status,
+    color: projectFields.color,
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, 'validation.noFields');

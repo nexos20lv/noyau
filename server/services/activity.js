@@ -134,6 +134,25 @@ function mapActivity(row) {
   };
 }
 
+/** Latest activity across every project (for the Today page). */
+export function listRecentActivity(limit = 12) {
+  const safeLimit = Math.min(Math.max(Number(limit) || 12, 1), 100);
+  return db
+    .prepare(
+      `SELECT a.*, p.name AS project_name, p.slug AS project_slug, p.color AS project_color
+       FROM activity_log a
+       JOIN projects p ON p.id = a.project_id
+       ORDER BY a.id DESC LIMIT ?`,
+    )
+    .all(safeLimit)
+    .map((row) => ({
+      ...mapActivity(row),
+      projectName: row.project_name,
+      projectSlug: row.project_slug,
+      projectColor: row.project_color ?? '#8957e5',
+    }));
+}
+
 export function listProjectActivity(projectId, limit = 100) {
   const safeLimit = Math.min(Math.max(Number(limit) || 100, 1), 200);
   return db

@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ArrowRight, ArrowUpRight, Bell, CalendarDays, Download, Plus, Upload } from 'lucide-react';
-import { apiBlob, describeError, isAuthError } from '../lib/api.js';
+import { api, apiBlob, describeError, isAuthError } from '../lib/api.js';
 import {
   formatDueDate,
   formatLongDate,
@@ -41,7 +41,20 @@ export default function Overview({ bootstrap, refreshBootstrap, liveRevision = 0
   const [importOpen, setImportOpen] = useState(false);
   const [reminderOpen, setReminderOpen] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [designs, setDesigns] = useState([]);
   const { push } = useToast();
+
+  useEffect(() => {
+    let cancelled = false;
+    api('/api/app/designs')
+      .then((list) => {
+        if (!cancelled) setDesigns(Array.isArray(list) ? list : []);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [liveRevision]);
 
   const filter = searchParams.get('vue') === 'archives' ? 'archived' : 'active';
   const activeProjects = bootstrap.projects.filter((project) => project.status === 'ACTIVE');
@@ -55,6 +68,14 @@ export default function Overview({ bootstrap, refreshBootstrap, liveRevision = 0
   const overdueTasks = dueTasks.filter((task) => task.dueDate && task.dueDate < today);
   const dueTodayTasks = dueTasks.filter((task) => task.dueDate === today);
   const todayTasks = [...overdueTasks, ...dueTodayTasks];
+  const resumeProjects = activeProjects.slice(0, 3);
+  let lastDesignId = null;
+  try {
+    lastDesignId = Number(window.localStorage.getItem('noyau:lastDesignId')) || null;
+  } catch {
+    lastDesignId = null;
+  }
+  const latestBoard = designs.find((board) => board.id === lastDesignId) ?? designs[0] ?? null;
 
   const setFilter = (next) => {
     setSearchParams(next === 'archived' ? { vue: 'archives' } : {}, { replace: true });
@@ -153,6 +174,47 @@ export default function Overview({ bootstrap, refreshBootstrap, liveRevision = 0
         </div>
       </section>
 
+      {(resumeProjects.length > 0 || latestBoard) && (
+        <section className="resume-section" aria-labelledby="resume-title">
+          <div className="section-toolbar">
+            <div className="section-toolbar-title">
+              <span className="eyebrow" id="resume-title">{t('overview.resumeEyebrow')}</span>
+              <span className="toolbar-meta">{t('overview.resumeMeta')}</span>
+            </div>
+          </div>
+          <div className="resume-grid">
+            {resumeProjects.map((project) => (
+              <Link
+                key={project.id}
+                to={`/projects/${project.id}`}
+                className="resume-card"
+                style={{ '--project-color': project.color || '#8957e5' }}
+              >
+                <span className="project-color-chip" style={{ background: project.color || '#8957e5' }} aria-hidden="true" />
+                <span className="resume-card-text">
+                  <strong>{project.name}</strong>
+                  <span className="mono">/{project.slug}</span>
+                </span>
+                <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+            ))}
+            {latestBoard && (
+              <Link to={`/design?id=${latestBoard.id}`} className="resume-card resume-card-board">
+                {latestBoard.thumbnail
+                  ? <img className="resume-board-thumb" src={latestBoard.thumbnail} alt="" loading="lazy" />
+                  : <span className="resume-board-thumb resume-board-fallback mono" aria-hidden="true">DESIGN</span>}
+                <span className="resume-card-text">
+                  <span className="mono-label">{t('overview.resumeBoard')}</span>
+                  <strong>{latestBoard.title}</strong>
+                  <span className="mono">{t('overview.resumeBoardMeta', { count: latestBoard.elementCount, width: latestBoard.width, height: latestBoard.height })}</span>
+                </span>
+                <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+            )}
+          </div>
+        </section>
+      )}
+
       <section className="today-section" aria-labelledby="today-title">
         <div className="section-toolbar">
           <div className="section-toolbar-title">
@@ -166,6 +228,10 @@ export default function Overview({ bootstrap, refreshBootstrap, liveRevision = 0
             </span>
           </div>
           <div className="section-toolbar-actions">
+            <Link to="/today" className="btn btn-ghost btn-sm">
+              <ArrowUpRight size={14} aria-hidden="true" />
+              <span>{t('overview.openToday')}</span>
+            </Link>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => setReminderOpen(true)}>
               <Bell size={14} aria-hidden="true" />
               <span>{t('remindersPanel.openButton')}</span>
@@ -198,7 +264,10 @@ export default function Overview({ bootstrap, refreshBootstrap, liveRevision = 0
                     <PriorityBadge priority={task.priority} />
                   </div>
                   <strong className="today-card-title">{task.title}</strong>
-                  <span className="today-card-project mono">/{task.projectSlug} · {task.projectName}</span>
+                  <span className="today-card-project mono">
+                    <span className="project-color-chip" style={{ background: task.projectColor || '#8957e5' }} aria-hidden="true" />
+                    /{task.projectSlug} · {task.projectName}
+                  </span>
                 </Link>
               );
             })}
@@ -279,8 +348,10 @@ export default function Overview({ bootstrap, refreshBootstrap, liveRevision = 0
                   key={project.id}
                   to={`/projects/${project.id}`}
                   className={`project-card ${project.status === 'ARCHIVED' ? 'is-archived' : ''}`}
+                  style={{ '--project-color': project.color || '#8957e5' }}
                 >
                   <div className="project-card-top">
+                    <span className="project-color-chip" style={{ background: project.color || '#8957e5' }} aria-hidden="true" />
                     <span className="project-card-index">P—{pad2(globalIndex)}</span>
                     <StatusTag status={project.status}>
                       {project.status === 'ACTIVE' ? t('status.active') : t('status.archived')}

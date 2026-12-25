@@ -49,6 +49,29 @@ export function listOutboundWebhooks() {
     .map(mapWebhook);
 }
 
+/** Latest failed outbound deliveries (for the Today page). */
+export function listFailedOutboundDeliveries(limit = 10) {
+  const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 50);
+  return db
+    .prepare(
+      `SELECT d.id, d.webhook_id, d.event, d.created_at, d.status_code, d.error, w.name AS webhook_name
+       FROM outbound_webhook_deliveries d
+       JOIN outbound_webhooks w ON w.id = d.webhook_id
+       WHERE d.ok = 0
+       ORDER BY d.id DESC LIMIT ?`,
+    )
+    .all(safeLimit)
+    .map((row) => ({
+      id: row.id,
+      webhookId: row.webhook_id,
+      webhookName: row.webhook_name,
+      event: row.event,
+      createdAt: row.created_at,
+      statusCode: row.status_code,
+      error: row.error,
+    }));
+}
+
 export function getOutboundWebhook(id) {
   const row = db.prepare('SELECT * FROM outbound_webhooks WHERE id = ?').get(id);
   if (!row) throw webhookNotFound();

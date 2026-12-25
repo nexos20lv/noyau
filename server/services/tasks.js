@@ -66,7 +66,7 @@ export function listAllTasks() {
 export function listOpenDueTasks() {
   return db
     .prepare(
-      `SELECT t.*, p.name AS project_name, p.slug AS project_slug, p.status AS project_status
+      `SELECT t.*, p.name AS project_name, p.slug AS project_slug, p.status AS project_status, p.color AS project_color
        FROM tasks t
        JOIN projects p ON p.id = t.project_id
        WHERE t.due_date IS NOT NULL AND t.status != 'DONE' AND p.status = 'ACTIVE'
@@ -79,6 +79,7 @@ export function listOpenDueTasks() {
       ...mapTask(row),
       projectName: row.project_name,
       projectSlug: row.project_slug,
+      projectColor: row.project_color ?? '#8957e5',
     }));
 }
 

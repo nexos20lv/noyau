@@ -317,6 +317,14 @@ export default function DesignEditor({ design, onExit, onSavedMeta, onAuthLost }
   }, [saveNow]);
 
   useEffect(() => {
+    try {
+      window.localStorage.setItem('noyau:lastDesignId', String(design.id));
+    } catch {
+      // Storage can be unavailable in private mode.
+    }
+  }, [design.id]);
+
+  useEffect(() => {
     mountedRef.current = true;
     return () => {
       mountedRef.current = false;
