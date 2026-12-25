@@ -190,7 +190,10 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
   const [saveState, setSaveState] = useState('idle');
   const [scalePercent, setScalePercent] = useState(100);
   const [panelOpen, setPanelOpen] = useState(false);
-  const [layersOpen, setLayersOpen] = useState(true);
+  // Layers are docked on desktop; on tablet and phone the scene starts clear.
+  const [layersOpen, setLayersOpen] = useState(() => (
+    typeof window === 'undefined' || !window.matchMedia || window.matchMedia('(min-width: 1181px)').matches
+  ));
   const [exportOpen, setExportOpen] = useState(false);
   const [devPromptOpen, setDevPromptOpen] = useState(false);
   const [presentOpen, setPresentOpen] = useState(false);
@@ -279,6 +282,31 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
     setSelectedIds((previous) => previous.filter((id) => next.some((el) => el.id === id)));
     setHistoryTick((value) => value + 1);
   }, []);
+
+  // Below 1180 px both panels are drawers: opening one closes the other.
+  const isCompactLayout = () => (
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function' && window.matchMedia('(max-width: 1180px)').matches
+  );
+
+  // On compact layouts the panels dock and shrink the stage: refit the scene to keep it whole.
+  const refitSoon = () => {
+    if (!isCompactLayout()) return;
+    window.setTimeout(() => canvasRef.current?.zoomToFit(), 260);
+  };
+
+  const toggleLayers = () => {
+    const next = !layersOpen;
+    setLayersOpen(next);
+    if (next && isCompactLayout()) setPanelOpen(false);
+    refitSoon();
+  };
+
+  const togglePanel = () => {
+    const next = !panelOpen;
+    setPanelOpen(next);
+    if (next && isCompactLayout()) setLayersOpen(false);
+    refitSoon();
+  };
 
   const undo = useCallback(() => {
     const past = pastRef.current;
@@ -1012,7 +1040,7 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
           <button
             type="button"
             className="btn btn-ghost btn-sm design-layers-toggle"
-            onClick={() => setLayersOpen((value) => !value)}
+            onClick={toggleLayers}
             aria-pressed={layersOpen}
           >
             <Layers size={15} aria-hidden="true" />
@@ -1046,7 +1074,7 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
           <button
             type="button"
             className="btn btn-ghost btn-sm design-panel-toggle"
-            onClick={() => setPanelOpen((value) => !value)}
+            onClick={togglePanel}
             aria-pressed={panelOpen}
           >
             <SlidersHorizontal size={15} aria-hidden="true" />
@@ -1209,6 +1237,7 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
 
         <DesignInspector
           open={panelOpen}
+          onClose={() => setPanelOpen(false)}
           elements={elements}
           selectedIds={selectedIds}
           width={width}

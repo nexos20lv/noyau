@@ -9631,3 +9631,107 @@ html[data-theme="light"] .activity-action.is-moved {
     padding-left: 9px;
   }
 }
+
+/* ==========================================================================
+   Espace design v2 — disposition tablette et mobile des panneaux
+   Les panneaux sont dockés (ils ne recouvrent plus la scène) :
+   latéraux sur tablette, un seul ouvert à la fois ; en bas sur mobile.
+   ========================================================================== */
+
+@media (max-width: 1180px) {
+  .design-workspace,
+  .design-workspace.has-layers {
+    grid-template-columns: 72px auto minmax(0, 1fr) auto;
+  }
+
+  .design-rail {
+    grid-column: 1;
+  }
+
+  .design-layers {
+    position: static;
+    grid-column: 2;
+    width: min(212px, 56vw);
+    height: auto;
+    border-right: 1px solid var(--line);
+    box-shadow: none;
+  }
+
+  .design-stage-wrap {
+    grid-column: 3;
+  }
+
+  .design-panel {
+    position: static;
+    grid-column: 4;
+    display: none;
+    width: min(252px, 68vw);
+    height: auto;
+    border-left: 1px solid var(--line);
+    transform: none;
+    transition: none;
+    box-shadow: none;
+  }
+
+  .design-panel.is-open {
+    display: flex;
+    transform: none;
+  }
+}
+
+@media (max-width: 760px) {
+  .design-workspace,
+  .design-workspace.has-layers {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr) auto;
+  }
+
+  .design-rail {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .design-stage-wrap {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .design-layers,
+  .design-panel {
+    position: static;
+    grid-column: 1;
+    grid-row: 3;
+    width: 100%;
+    max-height: min(36vh, 290px);
+    border: 0;
+    border-top: 1px solid var(--line-strong);
+    box-shadow: none;
+    overscroll-behavior: contain;
+  }
+
+  .design-panel,
+  .design-panel.is-open {
+    transform: none;
+    transition: none;
+  }
+
+  .design-panel {
+    display: none;
+  }
+
+  .design-panel.is-open {
+    display: flex;
+  }
+
+  .design-layers .design-library-head,
+  .design-panel-head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: var(--panel);
+  }
+
+  .design-panel-head {
+    padding: 10px 14px;
+  }
+}

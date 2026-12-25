@@ -22,6 +22,7 @@ import {
   Trash2,
   Type,
   Ungroup,
+  X,
 } from 'lucide-react';
 import { elementsBounds, PALETTE } from '../lib/design.js';
 import { getFrames, selectionElements } from '../lib/designFrames.js';
@@ -108,6 +109,7 @@ export default function DesignInspector({
   componentCopies,
   actions,
   open = false,
+  onClose = null,
 }) {
   const { t } = useI18n();
   const frames = getFrames(elements);
@@ -140,6 +142,11 @@ export default function DesignInspector({
     <aside className={`design-panel${open ? ' is-open' : ''}`} aria-label={t('design.panelAria')}>
       <div className="design-panel-head">
         <span className="eyebrow">{t('design.settings')}</span>
+        {onClose && (
+          <button type="button" className="icon-btn icon-btn-sm design-panel-close" onClick={onClose} aria-label={t('common.close')}>
+            <X size={16} aria-hidden="true" />
+          </button>
+        )}
       </div>
 
       {selected.length > 0 && (
