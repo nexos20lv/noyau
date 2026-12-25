@@ -1130,6 +1130,11 @@ RULES
     undo: 'Undo',
     redo: 'Redo',
     settings: 'Settings',
+    nav: {
+      button: 'Menu',
+      hide: 'Hide side menu',
+      show: 'Show side menu',
+    },
     toolsAria: 'Drawing tools',
     tools: {
       select: 'Select',

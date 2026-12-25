@@ -7675,8 +7675,20 @@ a.repo-item-title:hover {
   position: relative;
   display: grid;
   flex: 1;
-  grid-template-columns: 84px minmax(0, 1fr) 264px;
+  grid-template-columns: 84px minmax(0, 1fr);
   min-height: 0;
+}
+
+.design-workspace.has-layers {
+  grid-template-columns: 84px 228px minmax(0, 1fr);
+}
+
+.design-workspace.has-panel {
+  grid-template-columns: 84px minmax(0, 1fr) 264px;
+}
+
+.design-workspace.has-layers.has-panel {
+  grid-template-columns: 84px 228px minmax(0, 1fr) 264px;
 }
 
 .design-rail {
@@ -7782,11 +7794,15 @@ a.repo-item-title:hover {
 }
 
 .design-panel {
-  display: flex;
+  display: none;
   flex-direction: column;
   overflow-y: auto;
   border-left: 1px solid var(--line);
   background: var(--panel);
+}
+
+.design-panel.is-open {
+  display: flex;
 }
 
 .design-panel-head {
@@ -9409,7 +9425,7 @@ html[data-theme="light"] .activity-action.is-moved {
    ========================================================================== */
 
 @media (min-width: 1181px) {
-  .design-workspace.has-layers {
+  .design-workspace.has-layers.has-panel {
     grid-template-columns: 84px 228px minmax(0, 1fr) 264px;
   }
 }
@@ -9739,7 +9755,8 @@ html[data-theme="light"] .activity-action.is-moved {
 
 @media (max-width: 1180px) {
   .design-workspace,
-  .design-workspace.has-layers {
+  .design-workspace.has-layers,
+  .design-workspace.has-panel {
     grid-template-columns: 72px auto minmax(0, 1fr) auto;
   }
 
@@ -9780,7 +9797,8 @@ html[data-theme="light"] .activity-action.is-moved {
 
 @media (max-width: 760px) {
   .design-workspace,
-  .design-workspace.has-layers {
+  .design-workspace.has-layers,
+  .design-workspace.has-panel {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr) auto;
   }
@@ -9898,4 +9916,22 @@ html[data-theme="light"] .activity-action.is-moved {
   height: 10px;
   flex: none;
   border: 1px solid var(--line-strong);
+}
+
+/* ==========================================================================
+   Espace design — masquer le menu latéral de l'application
+   ========================================================================== */
+
+html.design-nav-hidden .app-shell {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+html.design-nav-hidden .sidebar {
+  display: none;
+}
+
+@media (max-width: 1024px) {
+  .design-nav-toggle {
+    display: none;
+  }
 }

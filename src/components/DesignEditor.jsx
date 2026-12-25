@@ -17,6 +17,8 @@ import {
   Maximize2,
   Minus,
   MousePointer2,
+  PanelLeftClose,
+  PanelLeftOpen,
   Pencil,
   Play,
   Redo2,
@@ -196,11 +198,13 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
   const [fontSize, setFontSize] = useState(28);
   const [saveState, setSaveState] = useState('idle');
   const [scalePercent, setScalePercent] = useState(100);
-  const [panelOpen, setPanelOpen] = useState(false);
-  // Layers are docked on desktop; on tablet and phone the scene starts clear.
-  const [layersOpen, setLayersOpen] = useState(() => (
+  // Settings and layers are docked on desktop; on tablet and phone the scene starts clear.
+  const isDesktopLayout = () => (
     typeof window === 'undefined' || !window.matchMedia || window.matchMedia('(min-width: 1181px)').matches
-  ));
+  );
+  const [panelOpen, setPanelOpen] = useState(isDesktopLayout);
+  const [layersOpen, setLayersOpen] = useState(isDesktopLayout);
+  const [navHidden, setNavHidden] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
   const [devPromptOpen, setDevPromptOpen] = useState(false);
   const [presentOpen, setPresentOpen] = useState(false);
@@ -209,6 +213,13 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
   const [libraryQuery, setLibraryQuery] = useState('');
   const [libraryCategory, setLibraryCategory] = useState('all');
   const [historyTick, setHistoryTick] = useState(0);
+
+  // In design mode the app navigation bar can be hidden to give the canvas full width.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.classList.toggle('design-nav-hidden', navHidden);
+    return () => root.classList.remove('design-nav-hidden');
+  }, [navHidden]);
 
   const elementsRef = useRef(elements);
   const selectedIdsRef = useRef(selectedIds);
@@ -307,6 +318,7 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
     setLayersOpen(next);
     if (next && isCompactLayout()) setPanelOpen(false);
     refitSoon();
+    window.setTimeout(() => canvasRef.current?.zoomToFit(), 80);
   };
 
   const togglePanel = () => {
@@ -314,6 +326,12 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
     setPanelOpen(next);
     if (next && isCompactLayout()) setLayersOpen(false);
     refitSoon();
+    window.setTimeout(() => canvasRef.current?.zoomToFit(), 80);
+  };
+
+  const toggleNav = () => {
+    setNavHidden((value) => !value);
+    window.setTimeout(() => canvasRef.current?.zoomToFit(), 120);
   };
 
   const undo = useCallback(() => {
@@ -1072,6 +1090,17 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
           </button>
           <button
             type="button"
+            className="btn btn-ghost btn-sm design-nav-toggle"
+            onClick={toggleNav}
+            aria-pressed={navHidden}
+            aria-label={t(navHidden ? 'design.nav.show' : 'design.nav.hide')}
+            title={t(navHidden ? 'design.nav.show' : 'design.nav.hide')}
+          >
+            {navHidden ? <PanelLeftOpen size={15} aria-hidden="true" /> : <PanelLeftClose size={15} aria-hidden="true" />}
+            <span>{t('design.nav.button')}</span>
+          </button>
+          <button
+            type="button"
             className="btn btn-ghost btn-sm design-layers-toggle"
             onClick={toggleLayers}
             aria-pressed={layersOpen}
@@ -1130,7 +1159,7 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
         aria-hidden="true"
       />
 
-      <div className={`design-workspace${layersOpen ? ' has-layers' : ''}`}>
+      <div className={`design-workspace${layersOpen ? ' has-layers' : ''}${panelOpen ? ' has-panel' : ''}`}>
         <aside className="design-rail" role="toolbar" aria-label={t('design.toolsAria')} aria-orientation="vertical">
           {TOOLS.map(({ id, icon: Icon }) => (
             <button

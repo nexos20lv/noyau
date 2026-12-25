@@ -1130,6 +1130,11 @@ RÈGLES
     undo: 'Annuler',
     redo: 'Rétablir',
     settings: 'Réglages',
+    nav: {
+      button: 'Menu',
+      hide: 'Masquer le menu latéral',
+      show: 'Afficher le menu latéral',
+    },
     toolsAria: 'Outils de dessin',
     tools: {
       select: 'Sélection',

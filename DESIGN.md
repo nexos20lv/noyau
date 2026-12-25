@@ -404,6 +404,8 @@ Règles mobiles : les libellés restent lisibles (pas de texte tronqué sans `ti
 
 **Zones sûres** (`viewport-fit=cover`, installation plein écran iPad / encoche) : dans le bloc `@supports (padding: max(0px))` de `src/styles.css`, la topbar et la sidebar réservent `env(safe-area-inset-top)` (la topbar grandit de la même valeur : 64 px + zone, 56 px + zone ≤ 560), la sidebar et l’éditeur design réservent `env(safe-area-inset-bottom)`, et les écrans de démarrage/connexion, modales, recherche, toasts, bannière de mise à jour et présentation design réservent les zones haut, bas et latérales. L’éditeur design calcule sa hauteur sur `100dvh − hauteur de topbar − env(safe-area-inset-top)` pour rester entièrement visible.
 
+**Panneaux masquables (espace design)** : la classe `html.design-nav-hidden` (posée par `DesignEditor` avec le bouton `.design-nav-toggle`, « Menu », visible à partir de 1025 px) masque `.sidebar` et ramène `.app-shell` à une colonne. L’inspecteur (`.design-panel`) n’est affiché que si `panelOpen` est vrai (`.is-open`), sur desktop comme sur tablette ; la grille `.design-workspace` ajoute la colonne de droite uniquement avec `.has-panel` (`84px [228px] minmax(0,1fr) [264px]` ≥ 1181 px, `72px auto minmax(0,1fr) auto` ≤ 1180 px, une colonne ≤ 760 px). Le canevas se recadre (`zoomToFit`) après chaque bascule.
+
 ---
 
 ## 14. Checklist pour une nouvelle page ou un nouveau composant
