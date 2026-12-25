@@ -114,7 +114,8 @@ CREATE TABLE IF NOT EXISTS audit_logs (
   status_code INTEGER NOT NULL,
   key_id INTEGER REFERENCES api_keys(id) ON DELETE SET NULL,
   key_prefix TEXT,
-  duration_ms INTEGER NOT NULL DEFAULT 0
+  duration_ms INTEGER NOT NULL DEFAULT 0,
+  ip TEXT
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_logs(created_at DESC, id DESC);
@@ -239,7 +240,8 @@ CREATE TABLE IF NOT EXISTS outbound_webhook_deliveries (
   status_code INTEGER,
   ok INTEGER NOT NULL DEFAULT 0 CHECK (ok IN (0, 1)),
   error TEXT,
-  duration_ms INTEGER NOT NULL DEFAULT 0
+  duration_ms INTEGER NOT NULL DEFAULT 0,
+  payload TEXT
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS idx_outbound_deliveries_webhook ON outbound_webhook_deliveries(webhook_id, id DESC);
@@ -294,8 +296,17 @@ if (!taskAgentColumns.includes('agent_report')) {
 if (!taskAgentColumns.includes('agent_report_at')) {
   db.exec('ALTER TABLE tasks ADD COLUMN agent_report_at TEXT');
 }
+// Migration v9 : rejeu des webhooks (charge utile conservée) et IP dans le journal d'audit.
+const deliveryColumns = db.prepare('PRAGMA table_info(outbound_webhook_deliveries)').all().map((column) => column.name);
+if (!deliveryColumns.includes('payload')) {
+  db.exec('ALTER TABLE outbound_webhook_deliveries ADD COLUMN payload TEXT');
+}
+const auditColumns = db.prepare('PRAGMA table_info(audit_logs)').all().map((column) => column.name);
+if (!auditColumns.includes('ip')) {
+  db.exec('ALTER TABLE audit_logs ADD COLUMN ip TEXT');
+}
 const schemaVersion = db.pragma('user_version', { simple: true });
-if (schemaVersion < 8) db.pragma('user_version = 8');
+if (schemaVersion < 9) db.pragma('user_version = 9');
 
 const transactionHooks = new AsyncLocalStorage();
 

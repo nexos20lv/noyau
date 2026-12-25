@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Check,
+  History,
   KeyRound,
   Pencil,
   Plus,
   RefreshCw,
+  RotateCw,
   Send,
   ShieldCheck,
   Smartphone,
@@ -295,6 +297,8 @@ export default function Settings({ onAuthLost, liveRevision = 0 }) {
   const [testingId, setTestingId] = useState(null);
   const [busyWebhookId, setBusyWebhookId] = useState(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState(null);
+  const [history, setHistory] = useState(null);
+  const [replayingId, setReplayingId] = useState(null);
 
   const load = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
@@ -496,6 +500,40 @@ export default function Settings({ onAuthLost, liveRevision = 0 }) {
       handleApiError(testError);
     } finally {
       setTestingId(null);
+    }
+  };
+
+  const loadHistory = async (webhookId) => {
+    setHistory({ webhookId, loading: true, items: [] });
+    try {
+      const items = await api(`/api/app/webhooks/${webhookId}/deliveries`);
+      setHistory({ webhookId, loading: false, items });
+    } catch (historyError) {
+      setHistory(null);
+      handleApiError(historyError);
+    }
+  };
+
+  const toggleHistory = (webhook) => {
+    if (history?.webhookId === webhook.id) {
+      setHistory(null);
+      return;
+    }
+    loadHistory(webhook.id);
+  };
+
+  const replayDelivery = async (delivery, webhook) => {
+    setReplayingId(delivery.id);
+    try {
+      const result = await api(`/api/app/webhooks/deliveries/${delivery.id}/replay`, { method: 'POST' });
+      if (result.ok) push(t('settings.webhookReplayOkToast', { status: result.statusCode }));
+      else push(t('settings.webhookReplayFailToast', { error: result.error || `HTTP ${result.statusCode}` }), 'error');
+      await load(true);
+      if (history?.webhookId === webhook.id) await loadHistory(webhook.id);
+    } catch (replayError) {
+      handleApiError(replayError);
+    } finally {
+      setReplayingId(null);
     }
   };
 
@@ -891,6 +929,15 @@ export default function Settings({ onAuthLost, liveRevision = 0 }) {
                         <button
                           type="button"
                           className="btn btn-ghost btn-sm"
+                          onClick={() => toggleHistory(webhook)}
+                          aria-expanded={history?.webhookId === webhook.id}
+                        >
+                          <History size={13} aria-hidden="true" />
+                          <span>{t('settings.history')}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
                           onClick={() => toggleWebhook(webhook)}
                           disabled={busyWebhookId === webhook.id}
                         >
@@ -919,6 +966,39 @@ export default function Settings({ onAuthLost, liveRevision = 0 }) {
                           </button>
                         )}
                       </div>
+                      {history?.webhookId === webhook.id && (
+                        <div className="webhook-history">
+                          {history.loading ? (
+                            <span className="muted">{t('settings.historyLoading')}</span>
+                          ) : history.items.length === 0 ? (
+                            <span className="muted">{t('settings.historyEmpty')}</span>
+                          ) : (
+                            <ul className="webhook-history-list">
+                              {history.items.map((delivery) => (
+                                <li key={delivery.id} className={`webhook-delivery ${delivery.ok ? 'is-ok' : 'is-fail'}`}>
+                                  <span className="mono muted webhook-delivery-time">{relativeTime(delivery.createdAt, lang)}</span>
+                                  <span className="webhook-delivery-event">{eventLabel(delivery.event)}</span>
+                                  <span className={delivery.ok ? 'webhook-last-ok' : 'webhook-last-fail'}>
+                                    {delivery.statusCode ? `HTTP ${delivery.statusCode}` : (delivery.error || '—')}
+                                  </span>
+                                  <span className="mono muted">{delivery.durationMs} ms</span>
+                                  {delivery.canReplay && (
+                                    <button
+                                      type="button"
+                                      className="btn btn-ghost btn-sm"
+                                      onClick={() => replayDelivery(delivery, webhook)}
+                                      disabled={replayingId === delivery.id}
+                                    >
+                                      <RotateCw size={12} aria-hidden="true" />
+                                      <span>{replayingId === delivery.id ? t('settings.replaying') : t('settings.replay')}</span>
+                                    </button>
+                                  )}
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      )}
                     </article>
                   );
                 })}

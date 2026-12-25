@@ -9023,3 +9023,136 @@ a.repo-item-title:hover {
   line-height: 1.5;
   white-space: pre-line;
 }
+
+/* ---------- Lot 5 : API démo, rejeu webhooks, boîte événements, journal lisible ---------- */
+
+.audit-sentence {
+  max-width: 560px;
+  line-height: 1.5;
+}
+
+.audit-access {
+  white-space: nowrap;
+}
+
+.api-demo-result {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0 0 4px;
+  padding: 14px 16px;
+  border-top: 1px solid var(--line);
+  background: var(--bg);
+}
+
+.api-demo-result-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.api-demo-result-head code {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.api-demo-close {
+  margin-left: auto;
+}
+
+.api-demo-pre {
+  max-height: 320px;
+  margin: 0;
+  padding: 12px 14px;
+  overflow: auto;
+  border: 1px solid var(--line);
+  background: var(--panel);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.webhook-history {
+  flex-basis: 100%;
+  min-width: 0;
+  padding-top: 12px;
+  border-top: 1px dashed var(--line);
+}
+
+.webhook-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.webhook-delivery {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  background: var(--bg);
+  font-size: 11px;
+}
+
+.webhook-delivery-event {
+  flex: 1;
+  min-width: 120px;
+  font-weight: 600;
+}
+
+.today-inbox-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.today-inbox-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 14px 16px;
+  border: 1px solid var(--danger);
+  border-left-width: 3px;
+  background: var(--panel);
+}
+
+.today-inbox-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.today-inbox-title {
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+.today-inbox-reason,
+.today-inbox-action {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.today-inbox-reason {
+  color: var(--text);
+}
+
+.today-inbox-action {
+  color: var(--muted);
+}
+
+.today-inbox-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}

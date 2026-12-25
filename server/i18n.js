@@ -137,6 +137,9 @@ const messages = {
     'errors.apiKeyNotFound': 'Clé API introuvable.',
     'errors.sessionNotFound': 'Session introuvable.',
     'errors.webhookNotFound': 'Webhook introuvable.',
+    'errors.deliveryNotFound': 'Envoi introuvable.',
+    'errors.webhookReplayUnavailable': 'Cet envoi ne peut pas être rejoué : sa charge utile n’a pas été conservée.',
+    'validation.demoRoute': 'Route de démonstration inconnue.',
     'errors.designNotFound': 'Planche de design introuvable.',
 
     'sync.projectNameRequired': 'Le nom est requis pour créer un projet.',
@@ -360,6 +363,9 @@ const messages = {
     'errors.apiKeyNotFound': 'API key not found.',
     'errors.sessionNotFound': 'Session not found.',
     'errors.webhookNotFound': 'Webhook not found.',
+    'errors.deliveryNotFound': 'Delivery not found.',
+    'errors.webhookReplayUnavailable': 'This delivery cannot be replayed: its payload was not kept.',
+    'validation.demoRoute': 'Unknown demo route.',
     'errors.designNotFound': 'Design board not found.',
 
     'sync.projectNameRequired': 'Name is required to create a project.',

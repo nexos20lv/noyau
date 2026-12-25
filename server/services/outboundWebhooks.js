@@ -72,6 +72,83 @@ export function listFailedOutboundDeliveries(limit = 10) {
     }));
 }
 
+/** Delivery history of one webhook, newest first (payload stays on the server). */
+export function listOutboundDeliveries(webhookId, limit = 20) {
+  const row = db.prepare('SELECT id FROM outbound_webhooks WHERE id = ?').get(webhookId);
+  if (!row) throw webhookNotFound();
+  const safeLimit = Math.min(Math.max(Number(limit) || 20, 1), 100);
+  return db
+    .prepare(
+      `SELECT id, webhook_id, event, created_at, status_code, ok, error, duration_ms,
+        CASE WHEN payload IS NULL THEN 0 ELSE 1 END AS has_payload
+       FROM outbound_webhook_deliveries WHERE webhook_id = ? ORDER BY id DESC LIMIT ?`,
+    )
+    .all(webhookId, safeLimit)
+    .map((delivery) => ({
+      id: delivery.id,
+      webhookId: delivery.webhook_id,
+      event: delivery.event,
+      createdAt: delivery.created_at,
+      ok: Boolean(delivery.ok),
+      statusCode: delivery.status_code,
+      error: delivery.error,
+      durationMs: delivery.duration_ms,
+      canReplay: Boolean(delivery.has_payload),
+    }));
+}
+
+/** Replay one stored delivery with the same payload and the webhook's current settings. */
+export async function replayOutboundDelivery(id) {
+  const delivery = db.prepare('SELECT * FROM outbound_webhook_deliveries WHERE id = ?').get(id);
+  if (!delivery) throw new AppError(404, 'delivery_not_found', t('errors.deliveryNotFound'));
+  let payload = null;
+  try {
+    payload = delivery.payload ? JSON.parse(delivery.payload) : null;
+  } catch {
+    payload = null;
+  }
+  if (!payload) throw new AppError(409, 'webhook_replay_unavailable', t('errors.webhookReplayUnavailable'));
+  const webhookRow = db.prepare('SELECT * FROM outbound_webhooks WHERE id = ?').get(delivery.webhook_id);
+  if (!webhookRow) throw webhookNotFound();
+  return deliver(webhookRow, delivery.event, payload);
+}
+
+function inboxReason(statusCode, error) {
+  if (error === 'network_error') return 'network';
+  if (error === 'timeout') return 'timeout';
+  if (error === 'blocked_url') return 'blocked';
+  if (statusCode) return 'http';
+  return 'unknown';
+}
+
+/** Plain-language event inbox built from failed outbound deliveries. */
+export function listEventInbox(limit = 10) {
+  const safeLimit = Math.min(Math.max(Number(limit) || 10, 1), 50);
+  return db
+    .prepare(
+      `SELECT d.id, d.webhook_id, d.event, d.created_at, d.status_code, d.error,
+        CASE WHEN d.payload IS NULL THEN 0 ELSE 1 END AS has_payload, w.name AS webhook_name
+       FROM outbound_webhook_deliveries d
+       JOIN outbound_webhooks w ON w.id = d.webhook_id
+       WHERE d.ok = 0
+       ORDER BY d.id DESC LIMIT ?`,
+    )
+    .all(safeLimit)
+    .map((row) => ({
+      id: `webhook-${row.id}`,
+      kind: 'webhook_failed',
+      webhookId: row.webhook_id,
+      webhookName: row.webhook_name,
+      deliveryId: row.id,
+      event: row.event,
+      reason: inboxReason(row.status_code, row.error),
+      statusCode: row.status_code,
+      error: row.error,
+      createdAt: row.created_at,
+      canReplay: Boolean(row.has_payload),
+    }));
+}
+
 export function getOutboundWebhook(id) {
   const row = db.prepare('SELECT * FROM outbound_webhooks WHERE id = ?').get(id);
   if (!row) throw webhookNotFound();
@@ -258,9 +335,9 @@ async function deliver(webhookRow, event, payload) {
     ).run(timestamp, statusCode, error, ok ? 1 : 0, webhookRow.id);
     db.prepare(
       `INSERT INTO outbound_webhook_deliveries
-        (webhook_id, delivery_id, event, created_at, status_code, ok, error, duration_ms)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(webhookRow.id, deliveryId, event, timestamp, statusCode, ok ? 1 : 0, error, durationMs);
+        (webhook_id, delivery_id, event, created_at, status_code, ok, error, duration_ms, payload)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    ).run(webhookRow.id, deliveryId, event, timestamp, statusCode, ok ? 1 : 0, error, durationMs, JSON.stringify(payload));
     db.prepare(
       `DELETE FROM outbound_webhook_deliveries
        WHERE webhook_id = ? AND id NOT IN (

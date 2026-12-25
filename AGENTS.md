@@ -11,7 +11,7 @@ Ce fichier s'adresse aux agents IA (Freebuff, Codex, Claude Code, Cursor, etc.) 
 - **Interface** : React 19 + Vite 8 + React Router 7, servie par Express depuis `dist/`.
 - **Validation** : Zod 4, schémas `.strict()` (tout champ inconnu est refusé).
 - **Langues** : interface et messages serveur en français (défaut) et en anglais. Les deux dictionnaires doivent rester alignés.
-- **Tests** : `node:test`, huit suites dans `tests/`. Pas de framework externe.
+- **Tests** : `node:test`, neuf suites dans `tests/`. Pas de framework externe.
 
 ## 2. Commandes utiles
 
@@ -48,7 +48,7 @@ Après une modification de `bin/`, `cli/` ou `shared/mcp.js`, lancez `npm run sy
 | `server/index.js` | Démarrage, écoute, planificateurs, arrêt propre `SIGTERM`/`SIGINT`. |
 | `server/app.js` | Assemblage Express, Helmet/CSP, montage des routeurs, fallback SPA, gestionnaire d'erreurs. |
 | `server/config.js` | Lecture et normalisation des variables d'environnement, avertissements. |
-| `server/db.js` | Schéma SQLite (version 8 : projets avec couleur, planches liées à un projet, tâches avec contexte et compte rendu d’agent, notes, notes vocales, sécurité, webhooks sortants, planches design), migrations au démarrage, `transaction()`/`afterCommit()`, `closeDatabase()`. |
+| `server/db.js` | Schéma SQLite (version 9 : projets avec couleur, planches liées à un projet, tâches avec contexte et compte rendu d’agent, notes, notes vocales, charges utiles des webhooks, IP du journal d’audit, sécurité, webhooks sortants, planches design), migrations au démarrage, `transaction()`/`afterCommit()`, `closeDatabase()`. |
 | `server/auth.js` | Sessions (IP, user-agent), défis de connexion 2FA, CSRF, états OAuth, hachage de jetons. |
 | `server/middleware.js` | `requireSession`, `requireCsrf`, `requireApiAuth`, `requireScope`, CORS, audit, limiteur. |
 | `server/routes/` | Routeurs : `auth` (OAuth, 2FA), `app` (UI, sécurité, sessions, webhooks, statistiques), `v1` (API agents), `mcp`, `share`, `webhooks`. |
@@ -93,7 +93,7 @@ Pour l'architecture détaillée, voir [ARCHITECTURE.md](ARCHITECTURE.md).
 - Ajouter le `CREATE TABLE IF NOT EXISTS` ou l'`ALTER TABLE` dans `server/db.js`.
 - Conserver les contraintes `STRICT`, `CHECK` et `FOREIGN KEY` cohérentes.
 - Ne jamais supprimer de colonne ou de table existante sans migration explicite.
-- Mettre à jour `PRAGMA user_version` dans `server/db.js` quand le schéma change (version actuelle : `8`).
+- Mettre à jour `PRAGMA user_version` dans `server/db.js` quand le schéma change (version actuelle : `9`).
 
 ### Nouvelle chaîne d'interface
 

@@ -280,6 +280,7 @@ function Root() {
           element={(
             <Today
               bootstrap={bootstrap}
+              refreshBootstrap={refreshBootstrap}
               liveRevision={liveRevision}
               onAuthLost={onAuthLost}
             />

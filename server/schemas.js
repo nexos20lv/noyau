@@ -178,6 +178,13 @@ export const keyCreateSchema = z
 
 export const idParamSchema = z.coerce.number().int().positive();
 
+export const demoApiRequestSchema = z
+  .object({
+    method: z.enum(['GET', 'POST', 'PATCH', 'DELETE']),
+    route: z.string().trim().min(1).max(100),
+  })
+  .strict();
+
 export const shareCreateSchema = z
   .object({
     kind: z.enum(['project', 'note']),

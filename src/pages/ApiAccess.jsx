@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   Check,
+  Play,
   Plus,
   RefreshCw,
   ShieldCheck,
@@ -237,18 +238,32 @@ function KeyModal({ onClose, onCreated, onAuthLost }) {
   );
 }
 
-function AuditKey({ log, keysById }) {
-  if (log.keyId && keysById.has(log.keyId)) {
-    const key = keysById.get(log.keyId);
-    return (
-      <span className="audit-key">
-        <strong>{key.name}</strong>
-        <span className="mono">{key.prefix}…</span>
-      </span>
-    );
+function describeLog(log, key, t) {
+  const ip = log.ip || t('apiAccess.logUnknownIp');
+  const keyName = key?.name || log.keyName || (log.keyPrefix ? `${log.keyPrefix}…` : null);
+  if (log.method === 'POST' && log.path === '/api/app/keys') {
+    return t('apiAccess.logKeyCreated', { name: keyName || t('apiAccess.logUnknownKey'), ip });
   }
-  if (log.keyPrefix) return <span className="mono muted">{log.keyPrefix}…</span>;
-  return <span className="muted">—</span>;
+  if (log.method === 'DELETE' && log.path.startsWith('/api/app/keys/')) {
+    return t('apiAccess.logKeyRevoked', { name: keyName || t('apiAccess.logUnknownKey'), ip });
+  }
+  if (keyName) {
+    return t('apiAccess.logAgentCall', {
+      name: keyName,
+      method: log.method,
+      route: log.path,
+      ip,
+      status: log.statusCode,
+      duration: log.durationMs,
+    });
+  }
+  return t('apiAccess.logAnonymousCall', {
+    method: log.method,
+    route: log.path,
+    ip,
+    status: log.statusCode,
+    duration: log.durationMs,
+  });
 }
 
 export default function ApiAccess({ bootstrap, refreshBootstrap, onAuthLost }) {
@@ -261,6 +276,7 @@ export default function ApiAccess({ bootstrap, refreshBootstrap, onAuthLost }) {
   const [refreshing, setRefreshing] = useState(false);
   const [auditVisible, setAuditVisible] = useState(15);
   const [exampleTab, setExampleTab] = useState('list');
+  const [demo, setDemo] = useState(null);
 
   useEffect(() => {
     refreshBootstrap().catch((error) => {
@@ -392,6 +408,25 @@ noyau activity ${sampleSlug}`, [origin, sampleSlug, t]);
     }
   };
 
+  const runDemo = async (endpoint) => {
+    const demoKey = `${endpoint.method} ${endpoint.route}`;
+    setDemo({ key: demoKey, loading: true, result: null, error: '' });
+    try {
+      const result = await api('/api/app/demo-api', {
+        method: 'POST',
+        body: { method: endpoint.method, route: endpoint.route },
+      });
+      setDemo({ key: demoKey, loading: false, result, error: '' });
+      refreshBootstrap().catch(() => {});
+    } catch (error) {
+      if (isAuthError(error)) {
+        onAuthLost(error);
+        return;
+      }
+      setDemo({ key: demoKey, loading: false, result: null, error: describeError(error) });
+    }
+  };
+
   const revokeKey = async (key) => {
     setRevokingId(key.id);
     try {
@@ -411,6 +446,12 @@ noyau activity ${sampleSlug}`, [origin, sampleSlug, t]);
   };
 
   const visibleLogs = auditLogs.slice(0, auditVisible);
+  const demoBodyText = demo?.result
+    ? (() => {
+      const text = JSON.stringify(demo.result.body, null, 2);
+      return text.length > 4000 ? `${text.slice(0, 4000)}\n…` : text;
+    })()
+    : '';
   const activeSnippet = snippets[exampleTab];
   const activeTab = EXAMPLE_TABS.find((item) => item.key === exampleTab) || EXAMPLE_TABS[0];
   const activeCaption = t(`apiAccess.captions.${exampleTab}`, { sampleSlug });
@@ -608,24 +649,72 @@ noyau activity ${sampleSlug}`, [origin, sampleSlug, t]);
                   <th>{t('apiAccess.thMethodRoute')}</th>
                   <th>{t('apiAccess.thScope')}</th>
                   <th>{t('apiAccess.thRole')}</th>
+                  <th>{t('apiAccess.thTry')}</th>
                 </tr>
               </thead>
               <tbody>
-                {ENDPOINTS.map((endpoint) => (
-                  <tr key={`${endpoint.method}-${endpoint.route}`}>
-                    <td>
-                      <div className="endpoint-main">
-                        <span className={`method-badge method-${endpoint.method.toLowerCase()}`}>{endpoint.method}</span>
-                        <code>{endpoint.route}</code>
-                      </div>
-                    </td>
-                    <td><span className="endpoint-scope">{scopeLabel(endpoint.scope)}</span></td>
-                    <td className="endpoint-role">{t(`apiAccess.endpoints.${endpoint.role}`)}</td>
-                  </tr>
-                ))}
+                {ENDPOINTS.map((endpoint) => {
+                  const endpointKey = `${endpoint.method} ${endpoint.route}`;
+                  const demoBusy = demo?.loading && demo.key === endpointKey;
+                  return (
+                    <tr key={endpointKey}>
+                      <td>
+                        <div className="endpoint-main">
+                          <span className={`method-badge method-${endpoint.method.toLowerCase()}`}>{endpoint.method}</span>
+                          <code>{endpoint.route}</code>
+                        </div>
+                      </td>
+                      <td><span className="endpoint-scope">{scopeLabel(endpoint.scope)}</span></td>
+                      <td className="endpoint-role">{t(`apiAccess.endpoints.${endpoint.role}`)}</td>
+                      <td>
+                        <button
+                          type="button"
+                          className="btn btn-ghost btn-sm"
+                          onClick={() => runDemo(endpoint)}
+                          disabled={demoBusy}
+                        >
+                          <Play size={12} aria-hidden="true" />
+                          <span>{demoBusy ? t('apiAccess.demoRunning') : t('apiAccess.demoTry')}</span>
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>
+
+          {demo && (
+            <div className="api-demo-result" role="status">
+              <div className="api-demo-result-head">
+                <span className="mono">{t('apiAccess.demoResultTitle')}</span>
+                <code>{demo.key}</code>
+                {demo.loading ? (
+                  <span className="mono muted">{t('apiAccess.demoRunning')}</span>
+                ) : demo.result ? (
+                  <>
+                    <span className={`http-status ${demo.result.status >= 400 ? 'is-error' : 'is-ok'}`}>{demo.result.status}</span>
+                    <span className="mono muted">{demo.result.durationMs} ms</span>
+                    {demo.result.keyPrefix && <span className="mono muted">{demo.result.keyPrefix}…</span>}
+                    {demo.result.simulated && <span className="scope-chip">{t('apiAccess.demoSimulated')}</span>}
+                  </>
+                ) : null}
+                <button type="button" className="text-btn api-demo-close" onClick={() => setDemo(null)}>{t('apiAccess.demoClose')}</button>
+              </div>
+              {demo.error ? (
+                <FormError message={demo.error} />
+              ) : demo.result ? (
+                <>
+                  <p className="field-hint">
+                    {demo.result.simulated
+                      ? t('apiAccess.demoSimulatedHint')
+                      : t('apiAccess.demoRealHint', { prefix: demo.result.keyPrefix })}
+                  </p>
+                  <pre className="api-demo-pre"><code>{demoBodyText}</code></pre>
+                </>
+              ) : null}
+            </div>
+          )}
 
           <div className="code-tabs" role="tablist" aria-label={t('apiAccess.curlAria')}>
             {EXAMPLE_TABS.map((item) => (
@@ -790,24 +879,41 @@ noyau activity ${sampleSlug}`, [origin, sampleSlug, t]);
                 <thead>
                   <tr>
                     <th>{t('apiAccess.thTimestamp')}</th>
-                    <th>{t('apiAccess.thMethod')}</th>
-                    <th>{t('apiAccess.thRoute')}</th>
-                    <th>{t('apiAccess.thHttpStatus')}</th>
-                    <th>{t('apiAccess.thUsedKey')}</th>
-                    <th>{t('apiAccess.thDuration')}</th>
+                    <th>{t('apiAccess.thAction')}</th>
+                    <th>{t('apiAccess.thAccess')}</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {visibleLogs.map((log) => (
-                    <tr key={log.id}>
-                      <td className="mono nowrap">{formatStamp(log.createdAt)}</td>
-                      <td><span className={`method-badge method-${log.method.toLowerCase()}`}>{log.method}</span></td>
-                      <td className="mono route-cell" title={log.path}>{truncate(log.path, 52)}</td>
-                      <td><span className={`http-status ${log.statusCode >= 400 ? 'is-error' : 'is-ok'}`}>{log.statusCode}</span></td>
-                      <td><AuditKey log={log} keysById={keysById} /></td>
-                      <td className="mono muted nowrap">{log.durationMs} ms</td>
-                    </tr>
-                  ))}
+                  {visibleLogs.map((log) => {
+                    const logKey = log.keyId ? keysById.get(log.keyId) : null;
+                    return (
+                      <tr key={log.id}>
+                        <td className="mono nowrap">{formatDateTime(log.createdAt, lang)}</td>
+                        <td className="audit-sentence">
+                          <span>{describeLog(log, logKey, t)}</span>
+                        </td>
+                        <td className="audit-access">
+                          {logKey && logKey.status === 'ACTIVE' ? (
+                            confirmRevokeId === logKey.id ? (
+                              <span className="delete-confirm">
+                                <button type="button" className="btn btn-sm btn-danger" onClick={() => revokeKey(logKey)} disabled={revokingId === logKey.id}>
+                                  {revokingId === logKey.id ? '…' : t('common.confirm')}
+                                </button>
+                                <button type="button" className="text-btn" onClick={() => setConfirmRevokeId(null)}>{t('common.no')}</button>
+                              </span>
+                            ) : (
+                              <button type="button" className="btn btn-ghost btn-sm btn-danger-ghost" onClick={() => setConfirmRevokeId(logKey.id)}>
+                                <ShieldCheck size={13} aria-hidden="true" />
+                                <span>{t('apiAccess.revokeFromLog')}</span>
+                              </button>
+                            )
+                          ) : (
+                            <span className="muted">—</span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

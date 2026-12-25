@@ -148,6 +148,7 @@ export function auditApiCalls(req, res, next) {
       keyId: req.apiKeyId ?? null,
       keyPrefix: req.apiKeyPrefix ?? null,
       durationMs,
+      ip: req.ip ?? null,
     });
   });
   next();

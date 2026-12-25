@@ -44,7 +44,7 @@ Points clés :
 `server/index.js` :
 
 1. Charge `config` (lit `.env` via `dotenv/config`, les variables déjà présentes priment) et affiche les avertissements de configuration.
-2. Ouvre SQLite (`server/db.js`), applique les PRAGMA (`journal_mode=WAL`, `synchronous=FULL`, `foreign_keys=ON`, `busy_timeout=5000`), exécute le schéma `CREATE TABLE IF NOT EXISTS` et les migrations idempotentes (`due_date`, `sessions.ip`, `sessions.user_agent`, `designs`, `projects.color`, `designs.project_id`, `tasks.agent_*`, `voice_notes`, `user_version = 8`).
+2. Ouvre SQLite (`server/db.js`), applique les PRAGMA (`journal_mode=WAL`, `synchronous=FULL`, `foreign_keys=ON`, `busy_timeout=5000`), exécute le schéma `CREATE TABLE IF NOT EXISTS` et les migrations idempotentes (`due_date`, `sessions.ip`, `sessions.user_agent`, `designs`, `projects.color`, `designs.project_id`, `tasks.agent_*`, `voice_notes`, `outbound_webhook_deliveries.payload`, `audit_logs.ip`, `user_version = 9`).
 3. Démarre le planificateur de rappels (`REMINDERS_ENABLED`) et la mise à jour automatique (`AUTO_UPDATE`).
 4. Nettoie les sessions et les défis de connexion expirés, puis toutes les heures.
 5. Écoute sur `config.host:config.port` et journalise l'environnement et le dossier de données.
@@ -126,7 +126,7 @@ Base `DATA_DIR/noyau.sqlite`, tables `STRICT` avec clés étrangères.
 
 Index principaux : `idx_tasks_board(project_id, status, position)`, `idx_tasks_due(due_date, status)`, `idx_activity_project(project_id, id DESC)`, `idx_audit_created(created_at DESC, id DESC)`, `idx_sessions_expires`, `idx_backup_codes_email(email, used_at)`, `idx_login_challenges_expires(expires_at)`, `idx_outbound_deliveries_webhook(webhook_id, id DESC)`.
 
-Migrations : nouvelles colonnes ajoutées par vérification `PRAGMA table_info` puis `ALTER TABLE`. `PRAGMA user_version` vaut `7` (version 4 : tables 2FA, défis de connexion, webhooks sortants et colonnes `sessions.ip`/`sessions.user_agent` ; version 5 : table `designs` pour l’espace design ; version 6 : colonne `projects.color` ; version 7 : colonne `designs.project_id` ; version 8 : colonnes `tasks.agent_context`/`agent_report`/`agent_report_at` et table `voice_notes`). Il n'y a pas d'outil de migration externe : le schéma est idempotent au démarrage.
+Migrations : nouvelles colonnes ajoutées par vérification `PRAGMA table_info` puis `ALTER TABLE`. `PRAGMA user_version` vaut `7` (version 4 : tables 2FA, défis de connexion, webhooks sortants et colonnes `sessions.ip`/`sessions.user_agent` ; version 5 : table `designs` pour l’espace design ; version 6 : colonne `projects.color` ; version 7 : colonne `designs.project_id` ; version 8 : colonnes `tasks.agent_context`/`agent_report`/`agent_report_at` et table `voice_notes` ; version 9 : `outbound_webhook_deliveries.payload` pour le rejeu et `audit_logs.ip` pour le journal lisible). Il n'y a pas d'outil de migration externe : le schéma est idempotent au démarrage.
 
 ## 5. Services métier (`server/services/`)
 

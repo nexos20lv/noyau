@@ -1,17 +1,48 @@
+import { useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowLeft, ArrowUpRight, CalendarDays, Webhook } from 'lucide-react';
+import { ArrowLeft, ArrowUpRight, CalendarDays, RotateCw, Webhook } from 'lucide-react';
+import { api, describeError, isAuthError } from '../lib/api.js';
 import { formatDueDate, formatLongDate, relativeTime, localDateOnly, pad2 } from '../lib/format.js';
 import { useI18n } from '../lib/i18n.jsx';
 import { EmptyBlock, PriorityBadge } from '../components/ui.jsx';
+import { useToast } from '../components/Toast.jsx';
 
-export default function Today({ bootstrap }) {
+export default function Today({ bootstrap, refreshBootstrap, onAuthLost }) {
   const { t, lang } = useI18n();
+  const { push } = useToast();
+  const [replayingId, setReplayingId] = useState(null);
   const today = localDateOnly();
   const tasks = bootstrap.agenda?.tasks ?? [];
   const overdue = tasks.filter((task) => task.dueDate && task.dueDate < today);
   const dueToday = tasks.filter((task) => task.dueDate === today);
-  const failedWebhooks = bootstrap.agenda?.failedWebhooks ?? [];
+  const inbox = bootstrap.agenda?.inbox ?? [];
   const recentActivity = bootstrap.recentActivity ?? [];
+
+  const inboxReasonText = (item) => {
+    if (item.reason === 'network') return t('today.inboxReasonNetwork');
+    if (item.reason === 'timeout') return t('today.inboxReasonTimeout');
+    if (item.reason === 'blocked') return t('today.inboxReasonBlocked');
+    if (item.reason === 'http') return t('today.inboxReasonHttp', { code: item.statusCode });
+    return t('today.inboxReasonUnknown');
+  };
+
+  const replayDelivery = async (item) => {
+    setReplayingId(item.deliveryId);
+    try {
+      const result = await api(`/api/app/webhooks/deliveries/${item.deliveryId}/replay`, { method: 'POST' });
+      if (result.ok) push(t('today.replayed', { status: result.statusCode }));
+      else push(t('today.replayFailed', { error: result.error || `HTTP ${result.statusCode}` }), 'error');
+      await refreshBootstrap?.();
+    } catch (error) {
+      if (isAuthError(error)) {
+        onAuthLost?.(error);
+        return;
+      }
+      push(describeError(error), 'error');
+    } finally {
+      setReplayingId(null);
+    }
+  };
 
   const renderTask = (task) => {
     const isOverdue = task.dueDate < today;
@@ -82,8 +113,8 @@ export default function Today({ bootstrap }) {
       <section className="today-section" aria-labelledby="today-webhooks">
         <div className="section-toolbar">
           <div className="section-toolbar-title">
-            <span className="eyebrow" id="today-webhooks">{t('today.webhooks')}</span>
-            <span className="toolbar-meta">{pad2(failedWebhooks.length)}</span>
+            <span className="eyebrow" id="today-webhooks">{t('today.inbox')}</span>
+            <span className="toolbar-meta">{pad2(inbox.length)}</span>
           </div>
           <div className="section-toolbar-actions">
             <Link to="/settings" className="btn btn-ghost btn-sm">
@@ -92,25 +123,43 @@ export default function Today({ bootstrap }) {
             </Link>
           </div>
         </div>
-        {failedWebhooks.length === 0 ? (
+        {inbox.length === 0 ? (
           <div className="today-empty">
             <span className="today-empty-mark" aria-hidden="true">OK</span>
             <div><strong>{t('today.webhooksNoneTitle')}</strong><p>{t('today.webhooksNoneText')}</p></div>
           </div>
         ) : (
-          <div className="today-grid">
-            {failedWebhooks.map((delivery) => (
-              <Link key={delivery.id} to="/settings" className="today-card is-overdue">
-                <div className="today-card-top">
+          <div className="today-inbox-list">
+            {inbox.map((item) => (
+              <article key={item.id} className="today-inbox-card">
+                <div className="today-inbox-top">
                   <span className="today-flag is-overdue">
                     <Webhook size={12} aria-hidden="true" />
-                    {delivery.statusCode ? `HTTP ${delivery.statusCode}` : (delivery.error || t('today.webhookFailed'))}
+                    {t('today.inboxWebhookFlag')}
                   </span>
-                  <span className="mono muted">{relativeTime(delivery.createdAt, lang)}</span>
+                  <span className="mono muted">{relativeTime(item.createdAt, lang)}</span>
                 </div>
-                <strong className="today-card-title">{delivery.webhookName}</strong>
-                <span className="today-card-project mono">{delivery.event} · {t('today.webhooksHint')}</span>
-              </Link>
+                <strong className="today-inbox-title">{t('today.inboxWebhookTitle', { name: item.webhookName })}</strong>
+                <p className="today-inbox-reason">{inboxReasonText(item)}</p>
+                <p className="today-inbox-action">{t('today.inboxAction')}</p>
+                <div className="today-inbox-buttons">
+                  {item.canReplay && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      onClick={() => replayDelivery(item)}
+                      disabled={replayingId === item.deliveryId}
+                    >
+                      <RotateCw size={13} aria-hidden="true" />
+                      <span>{replayingId === item.deliveryId ? t('today.replaying') : t('today.replay')}</span>
+                    </button>
+                  )}
+                  <Link to="/settings" className="btn btn-ghost btn-sm">
+                    <Webhook size={14} aria-hidden="true" />
+                    <span>{t('today.openWebhooks')}</span>
+                  </Link>
+                </div>
+              </article>
             ))}
           </div>
         )}

@@ -24,7 +24,7 @@ import {
 import { createNote, deleteNote, listNotes, updateNote } from '../services/notes.js';
 import { createVoiceNote, deleteVoiceNote, getVoiceNoteAudio, listVoiceNotes } from '../services/voiceNotes.js';
 import { createApiKey, listApiKeys, revokeApiKey } from '../services/apiKeys.js';
-import { listAuditLogs } from '../services/audit.js';
+import { listAuditLogs, logAudit } from '../services/audit.js';
 import { searchAll } from '../services/search.js';
 import { actorFromRequest, listProjectActivity, listRecentActivity } from '../services/activity.js';
 import { undoActivity } from '../services/undo.js';
@@ -49,6 +49,9 @@ import {
   listOutboundWebhooks,
   testOutboundWebhook,
   updateOutboundWebhook,
+  listEventInbox,
+  listOutboundDeliveries,
+  replayOutboundDelivery,
 } from '../services/outboundWebhooks.js';
 import { getStats } from '../services/stats.js';
 import {
@@ -78,6 +81,8 @@ import {
   taskUpdateSchema,
   twoFactorCodeSchema,
   voiceNoteCreateSchema,
+  demoApiRequestSchema,
+  SCOPES,
 } from '../schemas.js';
 
 const router = Router();
@@ -155,6 +160,152 @@ router.delete('/designs/:id', requireSession, requireCsrf, (req, res) => {
   const id = parseId(req.params.id, 'labels.design');
   res.json({ data: deleteDesign(id) });
 });
+
+/* ---------- API demo runner: one click, temporary key, no setup ---------- */
+
+const DEMO_READ_ROUTES = new Set([
+  'GET /me',
+  'GET /projects',
+  'GET /projects/:ref',
+  'GET /projects/:ref/tasks',
+  'GET /projects/:ref/notes',
+  'GET /projects/:ref/activity',
+  'GET /sync',
+]);
+
+const DEMO_WRITE_ROUTES = new Set([
+  'POST /projects',
+  'PATCH /projects/:ref',
+  'POST /projects/:ref/tasks',
+  'PATCH /projects/:ref/tasks/:id',
+  'POST /projects/:ref/tasks/:id/move',
+  'DELETE /projects/:ref/tasks/:id',
+  'POST /projects/:ref/notes',
+  'PATCH /projects/:ref/notes/:id',
+  'DELETE /projects/:ref/notes/:id',
+  'POST /sync',
+]);
+
+function simulatedDemoResponse(method, route, { project, taskId, noteId }) {
+  const summary = project
+    ? { id: project.id, name: project.name, slug: project.slug }
+    : { id: 0, name: 'Projet démo', slug: 'projet-demo' };
+  const task = {
+    id: taskId,
+    projectId: summary.id,
+    title: 'Tâche de démonstration',
+    details: '',
+    priority: 'MEDIUM',
+    status: 'TODO',
+    dueDate: null,
+  };
+  const note = {
+    id: noteId,
+    projectId: summary.id,
+    kind: 'NOTE',
+    title: 'Note de démonstration',
+    body: '',
+  };
+  switch (`${method} ${route}`) {
+    case 'POST /projects':
+      return { status: 201, body: { data: { ...summary, description: '', stack: [], status: 'ACTIVE', color: '#8957e5' } } };
+    case 'PATCH /projects/:ref':
+      return { status: 200, body: { data: { ...summary, status: 'ACTIVE', color: '#8957e5' } } };
+    case 'POST /projects/:ref/tasks':
+      return { status: 201, body: { data: task } };
+    case 'PATCH /projects/:ref/tasks/:id':
+      return { status: 200, body: { data: { ...task, priority: 'HIGH' } } };
+    case 'POST /projects/:ref/tasks/:id/move':
+      return { status: 200, body: { data: { ...task, status: 'IN_PROGRESS' } } };
+    case 'DELETE /projects/:ref/tasks/:id':
+      return { status: 200, body: { data: { id: taskId, projectId: summary.id } } };
+    case 'POST /projects/:ref/notes':
+      return { status: 201, body: { data: note } };
+    case 'PATCH /projects/:ref/notes/:id':
+      return { status: 200, body: { data: { ...note, body: 'Contenu mis à jour' } } };
+    case 'DELETE /projects/:ref/notes/:id':
+      return { status: 200, body: { data: { id: noteId, projectId: summary.id } } };
+    case 'POST /sync':
+      return { status: 200, body: { data: { applied: 0, snapshot: null } } };
+    default:
+      return { status: 200, body: { data: null } };
+  }
+}
+
+const demoJson = express.json({ limit: '16kb', strict: true });
+
+router.post(
+  '/demo-api',
+  requireSession,
+  requireCsrf,
+  demoJson,
+  asyncRoute(async (req, res) => {
+    const { method, route } = parseWith(demoApiRequestSchema, req.body ?? {});
+    const key = `${method} ${route}`;
+    if (!DEMO_READ_ROUTES.has(key) && !DEMO_WRITE_ROUTES.has(key)) {
+      throw new AppError(422, 'validation_error', t('errors.validation'), [
+        { path: ['route'], message: t('validation.demoRoute') },
+      ]);
+    }
+    const active = listProjects({ status: 'active' });
+    const all = active.length ? active : listProjects({ status: 'all' });
+    const project = all[0] ?? null;
+    const ref = project?.slug ?? 'demo';
+    const tasks = project ? listTasks(project.id) : [];
+    const notes = project ? listNotes(project.id) : [];
+    const taskId = tasks[0]?.id ?? 1;
+    const noteId = notes[0]?.id ?? 1;
+    const path = `/api/v1${route
+      .replace(':ref', encodeURIComponent(ref))
+      .replace(':id', String(route.includes('/notes/') ? noteId : taskId))}`;
+
+    if (DEMO_WRITE_ROUTES.has(key)) {
+      const sample = simulatedDemoResponse(method, route, { project, taskId, noteId });
+      res.json({
+        data: {
+          simulated: true,
+          ok: true,
+          status: sample.status,
+          durationMs: 0,
+          method,
+          path,
+          keyPrefix: null,
+          body: sample.body,
+        },
+      });
+      return;
+    }
+
+    const created = createApiKey({ name: 'Démo API', scopes: [...SCOPES], expiresInDays: 1 });
+    const started = Date.now();
+    try {
+      const response = await fetch(`${config.appUrl.replace(/\/$/, '')}${path}`, {
+        headers: { Authorization: `Bearer ${created.token}` },
+      });
+      const text = await response.text();
+      let body = null;
+      try {
+        body = JSON.parse(text);
+      } catch {
+        body = { raw: text.slice(0, 500) };
+      }
+      res.json({
+        data: {
+          simulated: false,
+          ok: response.ok,
+          status: response.status,
+          durationMs: Date.now() - started,
+          method,
+          path,
+          keyPrefix: created.key.prefix,
+          body,
+        },
+      });
+    } finally {
+      try { revokeApiKey(created.key.id); } catch { /* key already gone */ }
+    }
+  }),
+);
 
 // Voice notes embed base64 audio: allow a larger body and skip the 64 KB JSON parser.
 const voiceJson = express.json({ limit: '5mb', strict: true });
@@ -240,7 +391,7 @@ router.get('/bootstrap', (req, res) => {
       projects,
       keys,
       auditLogs,
-      agenda: { tasks: dueTasks, failedWebhooks: listFailedOutboundDeliveries(10) },
+      agenda: { tasks: dueTasks, failedWebhooks: listFailedOutboundDeliveries(10), inbox: listEventInbox(10) },
       recentActivity: listRecentActivity(12),
       stats: {
         activeProjects,
@@ -396,6 +547,20 @@ router.delete('/webhooks/:id', (req, res) => {
   res.json({ data: deleteOutboundWebhook(id) });
 });
 
+router.get('/webhooks/:id/deliveries', (req, res) => {
+  const id = parseId(req.params.id, 'labels.webhook');
+  const deliveries = listOutboundDeliveries(id, 20);
+  res.json({ data: deliveries, meta: { count: deliveries.length } });
+});
+
+router.post(
+  '/webhooks/deliveries/:id/replay',
+  asyncRoute(async (req, res) => {
+    const id = parseId(req.params.id, 'labels.webhook');
+    res.json({ data: await replayOutboundDelivery(id) });
+  }),
+);
+
 router.post(
   '/webhooks/:id/test',
   asyncRoute(async (req, res) => {
@@ -500,12 +665,30 @@ router.post('/activity/:id/undo', (req, res) => {
 
 router.post('/keys', (req, res) => {
   const data = parseWith(keyCreateSchema, req.body ?? {});
-  res.status(201).json({ data: createApiKey(data) });
+  const created = createApiKey(data);
+  logAudit({
+    method: 'POST',
+    path: '/api/app/keys',
+    statusCode: 201,
+    keyId: created.key.id,
+    keyPrefix: created.key.prefix,
+    ip: req.ip ?? null,
+  });
+  res.status(201).json({ data: created });
 });
 
 router.delete('/keys/:id', (req, res) => {
   const id = parseId(req.params.id, 'labels.apiKey');
-  res.json({ data: revokeApiKey(id) });
+  const revoked = revokeApiKey(id);
+  logAudit({
+    method: 'DELETE',
+    path: `/api/app/keys/${id}`,
+    statusCode: 200,
+    keyId: revoked.id,
+    keyPrefix: revoked.prefix,
+    ip: req.ip ?? null,
+  });
+  res.json({ data: revoked });
 });
 
 router.get('/search', (req, res) => {
