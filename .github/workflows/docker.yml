@@ -197,3 +197,11 @@ jobs:
             "${label_args[@]}" \
             --cache-from type=gha,scope=noyau-multi \
             .
+
+      - name: Update Docker Hub overview
+        if: steps.creds.outputs.enabled == 'true'
+        env:
+          DOCKERHUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+          DOCKERHUB_USERNAME: ${{ env.DOCKERHUB_USERNAME }}
+          DOCKERHUB_REPO: noyau
+        run: node scripts/dockerhub-description.mjs

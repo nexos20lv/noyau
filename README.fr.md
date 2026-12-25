@@ -177,8 +177,10 @@ Pas d'ORM, pas de bundler serveur, pas de TypeScript côté serveur : le code re
 │   └── docker.yml            # Image Docker : build, smoke test, publication GHCR et Docker Hub
 ├── Dockerfile                # Image de production multi-étapes (non root, healthcheck, volume /data)
 ├── compose.yaml              # Docker Compose : image + volume noyau-data + configuration via .env
+├── DOCKERHUB.md              # Page d’aperçu Docker Hub (synchronisée par scripts/dockerhub-description.mjs)
 ├── .dockerignore
 ├── scripts/seed.js           # Démo optionnelle (4 projets, 19 tâches, 13 notes)
+├── scripts/dockerhub-description.mjs # Valide DOCKERHUB.md et met à jour la description Docker Hub
 ├── tests/api.test.js         # Suite backend (auth, CRUD, clés, scopes, sync, CORS, audit, SIGTERM…)
 ├── tests/features.test.js    # Échéances, agenda, activité/annulation, export/import, SSE
 ├── tests/cli.test.js         # CLI « noyau » et serveur MCP stdio
@@ -910,6 +912,8 @@ Pour réutiliser ce workflow sur un autre compte Docker Hub :
 3. Si le compte n'est pas `nexos20`, changez `DOCKERHUB_USERNAME` dans `.github/workflows/docker.yml`, puis relancez le workflow **Docker** (*Actions → Docker → Run workflow*).
 
 Sans ce secret, le job Docker Hub est simplement ignoré et seul GHCR est publié. Pour que Compose utilise l'image Docker Hub, mettez `NOYAU_IMAGE=nexos20/noyau:latest` dans `.env`.
+
+La **page d’aperçu Docker Hub** est maintenue dans [`DOCKERHUB.md`](DOCKERHUB.md). À chaque push sur `main` et sur les tags `v*`, le même workflow lance `node scripts/dockerhub-description.mjs` (si `DOCKERHUB_TOKEN` est défini) : le script vérifie les limites Docker Hub (100 octets pour la description courte, 25 000 octets pour l’aperçu) et met à jour `nexos20/noyau` via l’API Docker Hub. Lancez `node scripts/dockerhub-description.mjs --check` pour valider le fichier en local sans jeton.
 
 ---
 

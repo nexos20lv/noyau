@@ -177,8 +177,10 @@ No ORM, no server bundler, no TypeScript on the server: the code stays readable 
 │   └── docker.yml            # Docker image: build, smoke test, publish to GHCR and Docker Hub
 ├── Dockerfile                # Multi-stage production image (non-root, healthcheck, /data volume)
 ├── compose.yaml              # Docker Compose: image + noyau-data volume + configuration via .env
+├── DOCKERHUB.md              # Docker Hub overview page (synced by scripts/dockerhub-description.mjs)
 ├── .dockerignore
 ├── scripts/seed.js           # Optional demo data (4 projects, 19 tasks, 13 notes)
+├── scripts/dockerhub-description.mjs # Validate DOCKERHUB.md and update the Docker Hub description
 ├── tests/api.test.js         # Backend suite (auth, CRUD, keys, scopes, sync, CORS, audit, SIGTERM...)
 ├── tests/features.test.js    # Due dates, agenda, activity/undo, export/import, SSE
 ├── tests/cli.test.js         # "noyau" CLI and stdio MCP server
@@ -912,6 +914,8 @@ To reuse this workflow on another Docker Hub account:
 3. If the account is not `nexos20`, change `DOCKERHUB_USERNAME` in `.github/workflows/docker.yml`, then rerun the **Docker** workflow (*Actions → Docker → Run workflow*).
 
 Without this secret, the Docker Hub job is simply skipped and only GHCR is published. To make Compose use the Docker Hub image, set `NOYAU_IMAGE=nexos20/noyau:latest` in `.env`.
+
+The Docker Hub **overview page** is maintained in [`DOCKERHUB.md`](DOCKERHUB.md). On every push to `main` and on `v*` tags, the same workflow runs `node scripts/dockerhub-description.mjs` (when `DOCKERHUB_TOKEN` is set): the script validates the page against Docker Hub limits (100 bytes for the short description, 25,000 bytes for the overview) and updates `nexos20/noyau` through the Docker Hub API. Run `node scripts/dockerhub-description.mjs --check` to validate the file locally without any token.
 
 ---
 
