@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
+  Bot,
   CalendarDays,
+  FileText,
   GripVertical,
   Pencil,
   Plus,
@@ -20,7 +22,7 @@ import {
   pad2,
 } from '../lib/format.js';
 import { useI18n } from '../lib/i18n.jsx';
-import { FormError, Modal, PriorityBadge } from './ui.jsx';
+import { CopyButton, FormError, Modal, PriorityBadge } from './ui.jsx';
 import { useToast } from './Toast.jsx';
 
 const PRIORITY_OPTIONS = ['HIGH', 'MEDIUM', 'LOW'];
@@ -156,7 +158,22 @@ function TaskComposer({ projectId, status, onCreated, onCancel, onAuthLost }) {
   );
 }
 
-function TaskEditModal({ task, onClose, onChanged, onAuthLost }) {
+function buildAgentBrief(project, task, form, t) {
+  const lines = [`# ${project?.name ?? ''}`];
+  if (project?.description) lines.push('', project.description);
+  lines.push('', `## ${t('taskBoard.briefTask')}`, `- ${t('taskBoard.titleLabel')} : ${form.title.trim() || task.title}`);
+  if (form.details.trim()) lines.push('', form.details.trim());
+  const meta = [
+    `${t('taskBoard.priorityLabel')} : ${form.priority}`,
+    `${t('taskBoard.columnLabel')} : ${form.status}`,
+  ];
+  if (form.dueDate) meta.push(`${t('taskBoard.dueLabel')} : ${form.dueDate}`);
+  lines.push('', meta.join(' · '));
+  if (form.agentContext.trim()) lines.push('', `## ${t('taskBoard.briefContext')}`, '', form.agentContext.trim());
+  return lines.join('\n');
+}
+
+function TaskEditModal({ task, project, onClose, onChanged, onAuthLost }) {
   const { t, lang } = useI18n();
   const priorityMeta = getPriorityMeta(t);
   const columns = getTaskColumns(t);
@@ -166,6 +183,8 @@ function TaskEditModal({ task, onClose, onChanged, onAuthLost }) {
     priority: task.priority,
     status: task.status,
     dueDate: task.dueDate ?? '',
+    agentContext: task.agentContext ?? '',
+    agentReport: task.agentReport ?? '',
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -190,6 +209,8 @@ function TaskEditModal({ task, onClose, onChanged, onAuthLost }) {
           priority: form.priority,
           status: form.status,
           dueDate: form.dueDate || null,
+          agentContext: form.agentContext.trim(),
+          agentReport: form.agentReport.trim(),
         },
       });
       await onChanged(t('taskBoard.updatedToast'));
@@ -279,6 +300,38 @@ function TaskEditModal({ task, onClose, onChanged, onAuthLost }) {
             placeholder={t('taskBoard.detailsPlaceholder')}
             disabled={busy}
           />
+        </label>
+        <div className="field">
+          <div className="agent-field-head">
+            <span className="field-label">{t('taskBoard.agentContextLabel')} <small>{t('common.optional')}</small></span>
+            <CopyButton
+              text={buildAgentBrief(project, task, form, t)}
+              label={t('taskBoard.copyAgentBrief')}
+              toastMessage={t('taskBoard.copiedAgentBrief')}
+            />
+          </div>
+          <textarea
+            value={form.agentContext}
+            onChange={(event) => setForm((current) => ({ ...current, agentContext: event.target.value }))}
+            rows={3}
+            maxLength={4000}
+            placeholder={t('taskBoard.agentContextPlaceholder')}
+            disabled={busy}
+          />
+        </div>
+        <label className="field">
+          <span className="field-label">{t('taskBoard.agentReportLabel')} <small>{t('common.optional')}</small></span>
+          <textarea
+            value={form.agentReport}
+            onChange={(event) => setForm((current) => ({ ...current, agentReport: event.target.value }))}
+            rows={3}
+            maxLength={4000}
+            placeholder={t('taskBoard.agentReportPlaceholder')}
+            disabled={busy}
+          />
+          {task.agentReportAt && (
+            <span className="field-hint">{t('taskBoard.agentReportHint', { date: formatDate(task.agentReportAt, lang) })}</span>
+          )}
         </label>
         <div className="form-grid form-grid-2">
           <div className="field">
@@ -498,6 +551,23 @@ export default function TaskBoard({ project, tasks, onChanged, onAuthLost, focus
 
                       {task.details && <p className="task-card-details">{task.details}</p>}
 
+                      {(task.agentContext || task.agentReport) && (
+                        <div className="task-agent-tags">
+                          {task.agentContext && (
+                            <span className="task-agent-tag">
+                              <Bot size={11} aria-hidden="true" />
+                              {t('taskBoard.agentTagContext')}
+                            </span>
+                          )}
+                          {task.agentReport && (
+                            <span className="task-agent-tag is-report">
+                              <FileText size={11} aria-hidden="true" />
+                              {t('taskBoard.agentTagReport')}
+                            </span>
+                          )}
+                        </div>
+                      )}
+
                       <TaskDue task={task} />
 
                       <div className="task-card-foot">
@@ -561,6 +631,7 @@ export default function TaskBoard({ project, tasks, onChanged, onAuthLost, focus
       {editing && (
         <TaskEditModal
           task={editing}
+          project={project}
           onClose={() => setEditing(null)}
           onChanged={onChanged}
           onAuthLost={onAuthLost}

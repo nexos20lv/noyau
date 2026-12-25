@@ -18,6 +18,7 @@ import {
 import { useI18n } from '../lib/i18n.jsx';
 import { CopyButton, FormError, Markdown, Modal } from './ui.jsx';
 import ShareModal from './ShareModal.jsx';
+import VoiceNotesPanel from './VoiceNotesPanel.jsx';
 
 function copyPayload(note) {
   if (note.kind === 'LINK') return note.url || note.body;
@@ -400,6 +401,8 @@ export default function NotesPanel({ project, notes, onChanged, onAuthLost, focu
           })}
         </div>
       )}
+
+      <VoiceNotesPanel project={project} onAuthLost={onAuthLost} />
 
       {editor && (
         <NoteEditModal

@@ -121,6 +121,7 @@ export const taskCreateSchema = z
     priority: z.enum(PRIORITIES).default('MEDIUM'),
     status: z.enum(TASK_STATUSES).default('TODO'),
     dueDate: optionalDateOnlySchema,
+    agentContext: z.string().trim().max(4000, 'validation.max4000').default(''),
   })
   .strict();
 
@@ -131,6 +132,8 @@ export const taskUpdateSchema = z
     priority: z.enum(PRIORITIES).optional(),
     status: z.enum(TASK_STATUSES).optional(),
     dueDate: optionalDateOnlySchema,
+    agentContext: z.string().trim().max(4000, 'validation.max4000').optional(),
+    agentReport: z.string().trim().max(4000, 'validation.max4000').optional(),
   })
   .strict()
   .refine((value) => Object.keys(value).length > 0, 'validation.noFields');
@@ -373,6 +376,7 @@ const exportProjectSchema = z
     localUrl: optionalUrlSchema,
     port: portSchema,
     status: z.enum(['ACTIVE', 'ARCHIVED']).default('ACTIVE'),
+    color: projectFields.color.default('#8957e5'),
     createdAt: isoTimestampSchema.optional(),
     updatedAt: isoTimestampSchema.optional(),
     archivedAt: isoTimestampSchema.nullable().optional(),
@@ -389,9 +393,24 @@ const exportTaskSchema = z
     status: z.enum(TASK_STATUSES).default('TODO'),
     position: z.number().int().min(0).max(100000).default(0),
     dueDate: dateOnlySchema.nullable().optional(),
+    agentContext: z.string().trim().max(4000, 'validation.max4000').default(''),
+    agentReport: z.string().trim().max(4000, 'validation.max4000').default(''),
+    agentReportAt: isoTimestampSchema.nullable().optional(),
     createdAt: isoTimestampSchema.optional(),
     updatedAt: isoTimestampSchema.optional(),
     completedAt: isoTimestampSchema.nullable().optional(),
+  })
+  .strict();
+
+const VOICE_MIME_PATTERN = /^audio\/(webm|ogg|mp4|mpeg|wav|x-m4a|aac)(; ?codecs=[A-Za-z0-9.,_-]+)?$/;
+
+export const voiceNoteCreateSchema = z
+  .object({
+    title: z.string().trim().min(1, 'validation.titleRequired').max(120, 'validation.max120'),
+    transcript: z.string().trim().max(4000, 'validation.max4000').default(''),
+    mime: z.string().max(100).regex(VOICE_MIME_PATTERN, 'validation.voiceMime'),
+    durationMs: z.number().int().min(0).max(600000, 'validation.voiceDuration').default(0),
+    audio: z.string().min(8, 'validation.voiceAudio').max(4000000, 'validation.voiceAudio').regex(/^[A-Za-z0-9+/]+={0,2}$/, 'validation.voiceAudio'),
   })
   .strict();
 

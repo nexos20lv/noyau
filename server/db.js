@@ -55,6 +55,9 @@ CREATE TABLE IF NOT EXISTS tasks (
   status TEXT NOT NULL DEFAULT 'TODO' CHECK (status IN ('TODO', 'IN_PROGRESS', 'DONE')),
   position INTEGER NOT NULL DEFAULT 0 CHECK (position >= 0),
   due_date TEXT,
+  agent_context TEXT NOT NULL DEFAULT '',
+  agent_report TEXT NOT NULL DEFAULT '',
+  agent_report_at TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   completed_at TEXT
@@ -75,6 +78,21 @@ CREATE TABLE IF NOT EXISTS notes (
 ) STRICT;
 
 CREATE INDEX IF NOT EXISTS idx_notes_project ON notes(project_id, updated_at);
+
+CREATE TABLE IF NOT EXISTS voice_notes (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+  title TEXT NOT NULL CHECK (length(title) BETWEEN 1 AND 120),
+  transcript TEXT NOT NULL DEFAULT '',
+  mime TEXT NOT NULL,
+  duration_ms INTEGER NOT NULL DEFAULT 0 CHECK (duration_ms BETWEEN 0 AND 600000),
+  size_bytes INTEGER NOT NULL DEFAULT 0,
+  audio BLOB NOT NULL,
+  created_at TEXT NOT NULL,
+  updated_at TEXT NOT NULL
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS idx_voice_notes_project ON voice_notes(project_id, created_at DESC, id DESC);
 
 CREATE TABLE IF NOT EXISTS api_keys (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -265,8 +283,19 @@ if (!designColumns.includes('project_id')) {
   db.exec('ALTER TABLE designs ADD COLUMN project_id INTEGER REFERENCES projects(id) ON DELETE SET NULL');
 }
 db.exec('CREATE INDEX IF NOT EXISTS idx_designs_project ON designs(project_id)');
+// Migration v8 : contexte et compte rendu d'agent sur les tâches, notes vocales.
+const taskAgentColumns = db.prepare('PRAGMA table_info(tasks)').all().map((column) => column.name);
+if (!taskAgentColumns.includes('agent_context')) {
+  db.exec("ALTER TABLE tasks ADD COLUMN agent_context TEXT NOT NULL DEFAULT ''");
+}
+if (!taskAgentColumns.includes('agent_report')) {
+  db.exec("ALTER TABLE tasks ADD COLUMN agent_report TEXT NOT NULL DEFAULT ''");
+}
+if (!taskAgentColumns.includes('agent_report_at')) {
+  db.exec('ALTER TABLE tasks ADD COLUMN agent_report_at TEXT');
+}
 const schemaVersion = db.pragma('user_version', { simple: true });
-if (schemaVersion < 7) db.pragma('user_version = 7');
+if (schemaVersion < 8) db.pragma('user_version = 8');
 
 const transactionHooks = new AsyncLocalStorage();
 

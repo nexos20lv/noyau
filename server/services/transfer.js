@@ -20,6 +20,9 @@ export function buildExport() {
     status: task.status,
     position: task.position,
     dueDate: task.dueDate,
+    agentContext: task.agentContext ?? '',
+    agentReport: task.agentReport ?? '',
+    agentReportAt: task.agentReportAt ?? null,
     createdAt: task.createdAt,
     updatedAt: task.updatedAt,
     completedAt: task.completedAt,
@@ -135,8 +138,8 @@ export const importData = transaction((payload) => {
 
   const insertTask = db.prepare(
     `INSERT INTO tasks
-      (id, project_id, title, details, priority, status, position, due_date, created_at, updated_at, completed_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (id, project_id, title, details, priority, status, position, due_date, agent_context, agent_report, agent_report_at, created_at, updated_at, completed_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   );
   for (const task of tasks) {
     const createdAt = task.createdAt ?? timestamp;
@@ -152,6 +155,9 @@ export const importData = transaction((payload) => {
       status,
       task.position ?? 0,
       task.dueDate ?? null,
+      task.agentContext ?? '',
+      task.agentReport ?? '',
+      task.agentReportAt ?? null,
       createdAt,
       updatedAt,
       completedAt,

@@ -22,6 +22,7 @@ import {
   updateTask,
 } from '../services/tasks.js';
 import { createNote, deleteNote, listNotes, updateNote } from '../services/notes.js';
+import { createVoiceNote, deleteVoiceNote, getVoiceNoteAudio, listVoiceNotes } from '../services/voiceNotes.js';
 import { createApiKey, listApiKeys, revokeApiKey } from '../services/apiKeys.js';
 import { listAuditLogs } from '../services/audit.js';
 import { searchAll } from '../services/search.js';
@@ -76,6 +77,7 @@ import {
   taskMoveSchema,
   taskUpdateSchema,
   twoFactorCodeSchema,
+  voiceNoteCreateSchema,
 } from '../schemas.js';
 
 const router = Router();
@@ -152,6 +154,35 @@ router.patch('/designs/:id', designWrite, (req, res) => {
 router.delete('/designs/:id', requireSession, requireCsrf, (req, res) => {
   const id = parseId(req.params.id, 'labels.design');
   res.json({ data: deleteDesign(id) });
+});
+
+// Voice notes embed base64 audio: allow a larger body and skip the 64 KB JSON parser.
+const voiceJson = express.json({ limit: '5mb', strict: true });
+
+router.get('/projects/:id/voice-notes', requireSession, (req, res) => {
+  const projectId = parseId(req.params.id, 'labels.project');
+  const voiceNotes = listVoiceNotes(projectId);
+  res.json({ data: voiceNotes, meta: { count: voiceNotes.length } });
+});
+
+router.post('/projects/:id/voice-notes', requireSession, requireCsrf, voiceJson, (req, res) => {
+  const projectId = parseId(req.params.id, 'labels.project');
+  const data = parseWith(voiceNoteCreateSchema, req.body ?? {});
+  res.status(201).json({ data: createVoiceNote(projectId, data) });
+});
+
+router.get('/voice-notes/:id/audio', requireSession, (req, res) => {
+  const id = parseId(req.params.id, 'labels.note');
+  const { mime, audio } = getVoiceNoteAudio(id);
+  res.setHeader('Content-Type', mime.split(';')[0]);
+  res.setHeader('Content-Length', String(audio.length));
+  res.setHeader('Cache-Control', 'private, max-age=3600');
+  res.send(audio);
+});
+
+router.delete('/voice-notes/:id', requireSession, requireCsrf, (req, res) => {
+  const id = parseId(req.params.id, 'labels.note');
+  res.json({ data: deleteVoiceNote(id) });
 });
 
 router.use(requireSession, requireCsrf, express.json({ limit: '64kb', strict: true }));

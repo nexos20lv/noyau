@@ -19,6 +19,8 @@ const TASK_FIELD_LABELS = {
   priority: 'priorité',
   status: 'statut',
   dueDate: 'échéance',
+  agentContext: 'contexte agent',
+  agentReport: 'compte rendu d’agent',
 };
 
 function mapTask(row) {
@@ -31,6 +33,9 @@ function mapTask(row) {
     status: row.status,
     position: row.position,
     dueDate: row.due_date ?? null,
+    agentContext: row.agent_context ?? '',
+    agentReport: row.agent_report ?? '',
+    agentReportAt: row.agent_report_at ?? null,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     completedAt: row.completed_at,
@@ -136,8 +141,8 @@ export const createTask = transaction((projectId, data, context = {}) => {
   const position = Number(maxRow.max_position) + 1;
   const result = db
     .prepare(
-      `INSERT INTO tasks (project_id, title, details, priority, status, position, due_date, created_at, updated_at, completed_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO tasks (project_id, title, details, priority, status, position, due_date, agent_context, created_at, updated_at, completed_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
     .run(
       projectId,
@@ -147,6 +152,7 @@ export const createTask = transaction((projectId, data, context = {}) => {
       status,
       position,
       data.dueDate ?? null,
+      data.agentContext ?? '',
       timestamp,
       timestamp,
       status === 'DONE' ? timestamp : null,
@@ -181,6 +187,13 @@ export const updateTask = transaction((id, data, context = {}) => {
   if (has('details')) db.prepare('UPDATE tasks SET details = ? WHERE id = ?').run(data.details, id);
   if (has('priority')) db.prepare('UPDATE tasks SET priority = ? WHERE id = ?').run(data.priority, id);
   if (has('dueDate')) db.prepare('UPDATE tasks SET due_date = ? WHERE id = ?').run(data.dueDate ?? null, id);
+  if (has('agentContext')) db.prepare('UPDATE tasks SET agent_context = ? WHERE id = ?').run(data.agentContext ?? '', id);
+  if (has('agentReport')) {
+    const report = data.agentReport ?? '';
+    if (report !== before.agentReport) {
+      db.prepare('UPDATE tasks SET agent_report = ?, agent_report_at = ? WHERE id = ?').run(report, report ? timestamp : null, id);
+    }
+  }
 
   const fresh = getTaskRow(id);
   if (has('status') && data.status !== fresh.status) {
@@ -289,8 +302,8 @@ export const restoreDeletedTask = transaction((task, context = {}) => {
   const timestamp = nowIso();
   db.prepare(
     `INSERT INTO tasks
-      (id, project_id, title, details, priority, status, position, due_date, created_at, updated_at, completed_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      (id, project_id, title, details, priority, status, position, due_date, agent_context, agent_report, agent_report_at, created_at, updated_at, completed_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     task.id,
     task.projectId,
@@ -300,6 +313,9 @@ export const restoreDeletedTask = transaction((task, context = {}) => {
     task.status ?? 'TODO',
     task.position ?? 0,
     task.dueDate ?? null,
+    task.agentContext ?? '',
+    task.agentReport ?? '',
+    task.agentReportAt ?? null,
     task.createdAt ?? timestamp,
     task.updatedAt ?? timestamp,
     task.completedAt ?? null,
