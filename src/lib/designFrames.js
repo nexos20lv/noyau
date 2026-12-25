@@ -108,7 +108,11 @@ export function addFrameToBoard(elements, frames, preset) {
   return { elements: [...elements, frame], frame };
 }
 
-/** Expand ids with every member of their group (same groupId and same frame). */
+/**
+ * Explicitly expand ids with every member of their group. Used for group-level
+ * gestures (click on a block, marquee selection). Low-level edits receive a
+ * precise id list, so a single member can be edited as an independent piece.
+ */
 export function expandGroups(elements, ids) {
   const wanted = new Set(ids);
   const selected = elements.filter((el) => wanted.has(el.id));
@@ -120,15 +124,15 @@ export function expandGroups(elements, ids) {
   return wanted;
 }
 
-/** Selected elements (groups expanded), without frame children. */
+/** Selected elements, exactly as given (a full group has every member id). */
 export function selectionElements(elements, ids) {
-  const wanted = expandGroups(elements, ids);
+  const wanted = new Set(ids);
   return elements.filter((el) => wanted.has(el.id));
 }
 
 /** Elements that move with the selection: selected items plus children of selected frames. */
 export function moveBases(elements, ids) {
-  const wanted = expandGroups(elements, ids);
+  const wanted = new Set(ids);
   for (const el of elements) {
     if (el.type === 'frame' && wanted.has(el.id) && !el.locked) {
       for (const child of elements) {
@@ -146,7 +150,7 @@ export function moveBases(elements, ids) {
 /** Translate the selected items; a selected frame carries its children. */
 export function moveElements(elements, ids, dx, dy) {
   if (!dx && !dy) return elements;
-  const wanted = expandGroups(elements, ids);
+  const wanted = new Set(ids);
   const moving = new Set(wanted);
   for (const el of elements) {
     if (el.type === 'frame' && wanted.has(el.id)) {
@@ -247,7 +251,7 @@ function scaleSelected(el, from, to, isFrame) {
 
 /** Move and scale the selection so its bounds become exactly `rect`. */
 export function setSelectionBox(elements, ids, rect) {
-  const wanted = expandGroups(elements, ids);
+  const wanted = new Set(ids);
   const selected = elements.filter((el) => wanted.has(el.id));
   if (!selected.length) return elements;
   const from = elementsBounds(selected);
@@ -307,11 +311,20 @@ export function resizeElementsByHandle(elements, ids, handle, dx, dy, { minSize 
 function cloneElements(source, { dx = 24, dy = 24 } = {}) {
   const idMap = new Map(source.map((el) => [el.id, newId()]));
   const groupMap = new Map();
+  // A single copied piece leaves its group; a full copied block keeps a fresh shared group.
+  const groupCounts = new Map();
+  for (const el of source) {
+    if (el.groupId) groupCounts.set(el.groupId, (groupCounts.get(el.groupId) ?? 0) + 1);
+  }
   return source.map((el) => {
     const copy = { ...el, id: idMap.get(el.id) };
     if (el.groupId) {
-      if (!groupMap.has(el.groupId)) groupMap.set(el.groupId, newId());
-      copy.groupId = groupMap.get(el.groupId);
+      if ((groupCounts.get(el.groupId) ?? 0) < 2) {
+        delete copy.groupId;
+      } else {
+        if (!groupMap.has(el.groupId)) groupMap.set(el.groupId, newId());
+        copy.groupId = groupMap.get(el.groupId);
+      }
     }
     if (el.type === 'frame') {
       copy.x = (el.x ?? 0) + dx;
@@ -328,7 +341,7 @@ function cloneElements(source, { dx = 24, dy = 24 } = {}) {
 }
 
 function selectionSourceIds(elements, ids) {
-  const wanted = expandGroups(elements, ids);
+  const wanted = new Set(ids);
   const sourceIds = new Set(wanted);
   for (const el of elements) {
     if (el.type === 'frame' && wanted.has(el.id)) {
@@ -365,7 +378,7 @@ export function pasteSelection(elements, clipboard, { dx = 24, dy = 28 } = {}) {
 
 /** Reorder the selected items: front, back, forward (one step) or backward (one step). */
 export function reorderSelection(elements, ids, direction) {
-  const wanted = expandGroups(elements, ids);
+  const wanted = new Set(ids);
   if (!wanted.size) return elements;
   if (direction === 'front') {
     return [...elements.filter((el) => !wanted.has(el.id)), ...elements.filter((el) => wanted.has(el.id))];
@@ -392,7 +405,7 @@ export function reorderSelection(elements, ids, direction) {
 
 /** Group the selection under a new groupId; returns the next elements and the group id. */
 export function groupSelection(elements, ids) {
-  const wanted = expandGroups(elements, ids);
+  const wanted = new Set(ids);
   if (wanted.size < 2) return { elements, groupId: null };
   const groupId = newId();
   return {
@@ -404,6 +417,7 @@ export function groupSelection(elements, ids) {
 /** Ungroup: remove the groupId from every member of the selected groups. */
 export function ungroupSelection(elements, ids) {
   const selected = selectionElements(elements, ids);
+  // Ungroup is a group-level action: touching one member breaks the whole block.
   const groups = new Set(selected.filter((el) => el.groupId).map((el) => el.groupId));
   if (!groups.size) return elements;
   return elements.map((el) => {
@@ -416,7 +430,7 @@ export function ungroupSelection(elements, ids) {
 
 /** Patch a set of elements (opacity, fill, text alignment, hidden, locked, name…). */
 export function patchElements(elements, ids, patch, filter = null) {
-  const wanted = expandGroups(elements, ids);
+  const wanted = new Set(ids);
   return elements.map((el) => {
     if (!wanted.has(el.id)) return el;
     if (filter && !filter(el)) return el;

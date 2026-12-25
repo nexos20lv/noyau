@@ -479,11 +479,20 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
     setColor(value);
   };
 
+  const STROKE_TYPES = ['rect', 'ellipse', 'line', 'arrow', 'stroke', 'highlighter', 'frame'];
+
   const handleStrokeWidth = (value) => {
     setStrokeWidth(value);
     if (selectedIdsRef.current.length) {
-      applySelectedPatch({ strokeWidth: value }, (el) => el.type !== 'note' && el.type !== 'text' && el.type !== 'frame');
+      applySelectedPatch({ strokeWidth: value }, (el) => STROKE_TYPES.includes(el.type));
     }
+  };
+
+  // Outline checkbox: 0 hides the stroke, checking it restores the last width.
+  const handleStrokeToggle = (enabled) => {
+    if (!selectedIdsRef.current.length) return;
+    const next = enabled ? (strokeWidth > 0 ? strokeWidth : 2) : 0;
+    applySelectedPatch({ strokeWidth: next }, (el) => STROKE_TYPES.includes(el.type));
   };
 
   const handleFontSize = (value) => {
@@ -500,7 +509,7 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
   };
 
   const handleDelete = () => {
-    const wanted = expandGroups(elementsRef.current, selectedIdsRef.current);
+    const wanted = new Set(selectedIdsRef.current);
     for (const el of elementsRef.current) {
       if (el.type === 'frame' && wanted.has(el.id)) {
         for (const child of elementsRef.current) {
@@ -612,29 +621,43 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
     commit(next, { selectIds: selectedIdsRef.current });
   };
 
-  const handleToggleHidden = (id) => {
-    const next = elementsRef.current.map((el) => (el.id === id ? { ...el, hidden: !el.hidden } : el));
+  // ids = optional list for a group row (hide/lock the whole block at once).
+  const toggleFlag = (id, ids, key) => {
+    const targets = new Set(Array.isArray(ids) && ids.length ? ids : [id]);
+    const affected = elementsRef.current.filter((el) => targets.has(el.id));
+    if (!affected.length) return;
+    const nextValue = !affected.every((el) => el[key]);
+    const next = elementsRef.current.map((el) => (targets.has(el.id) ? { ...el, [key]: nextValue } : el));
     commit(next, { selectIds: selectedIdsRef.current });
   };
 
-  const handleToggleLocked = (id) => {
-    const next = elementsRef.current.map((el) => (el.id === id ? { ...el, locked: !el.locked } : el));
-    commit(next, { selectIds: selectedIdsRef.current });
-  };
+  const handleToggleHidden = (id, ids = null) => toggleFlag(id, ids, 'hidden');
 
-  const handleLayerSelect = (id, additive) => {
+  const handleToggleLocked = (id, ids = null) => toggleFlag(id, ids, 'locked');
+
+  // Layer row: group rows select the whole block; child rows select one piece (deep = true).
+  const handleLayerSelect = (id, additive, deep = false) => {
     const current = elementsRef.current;
-    const groupIds = [...expandGroups(current, [id])];
+    const nextIds = deep ? [id] : [...expandGroups(current, [id])];
     if (!additive) {
-      setSelectedIds(groupIds);
+      setSelectedIds(nextIds);
       return;
     }
     setSelectedIds((previous) => {
-      const already = groupIds.every((item) => previous.includes(item));
+      const already = nextIds.every((item) => previous.includes(item));
       return already
-        ? previous.filter((item) => !groupIds.includes(item))
-        : [...new Set([...previous, ...groupIds])];
+        ? previous.filter((item) => !nextIds.includes(item))
+        : [...new Set([...previous, ...nextIds])];
     });
+  };
+
+  // Select every member of the blocks that own the selected pieces.
+  const handleSelectGroup = () => {
+    const current = elementsRef.current;
+    const ids = new Set(selectedIdsRef.current);
+    const groups = new Set(current.filter((el) => ids.has(el.id) && el.groupId).map((el) => el.groupId));
+    if (!groups.size) return;
+    setSelectedIds(current.filter((el) => el.groupId && groups.has(el.groupId)).map((el) => el.id));
   };
 
   const handleFramePreset = (preset) => {
@@ -971,6 +994,7 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
     remove: handleDelete,
     group: handleGroup,
     ungroup: handleUngroup,
+    selectGroup: handleSelectGroup,
     editText: handleEditText,
     makeComponent: handleMakeComponent,
     detachComponent: handleDetachComponent,
@@ -978,6 +1002,7 @@ export default function DesignEditor({ design, projects = [], onExit, onSavedMet
     palette: handlePalette,
     patch: updateSelected,
     strokeWidthChange: handleStrokeWidth,
+    strokeToggle: handleStrokeToggle,
     fontSizeChange: handleFontSize,
     applyPreset,
     setBoardSize: (nextW, nextH) => {

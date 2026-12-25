@@ -1,10 +1,13 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowUpRight,
+  ChevronDown,
+  ChevronRight,
   Circle,
   Eye,
   EyeOff,
   Frame,
+  Group as GroupIcon,
   Highlighter,
   Image as ImageIcon,
   Lock,
@@ -66,6 +69,30 @@ function LayerNameInput({ value, placeholder, onCommit, ariaLabel }) {
   );
 }
 
+/**
+ * Build display blocks in top-down order. Pieces sharing a groupId are shown as
+ * one collapsible block placed where the topmost piece sits.
+ */
+function buildTree(siblings) {
+  const topDown = [...siblings].reverse();
+  const seenGroups = new Set();
+  const items = [];
+  for (const el of topDown) {
+    if (!el.groupId) {
+      items.push({ kind: 'element', el });
+      continue;
+    }
+    if (seenGroups.has(el.groupId)) continue;
+    seenGroups.add(el.groupId);
+    items.push({
+      kind: 'group',
+      groupId: el.groupId,
+      members: topDown.filter((member) => member.groupId === el.groupId),
+    });
+  }
+  return items;
+}
+
 export default function DesignLayers({
   elements,
   selectedIds,
@@ -78,6 +105,39 @@ export default function DesignLayers({
   const { t } = useI18n();
   const frames = getFrames(elements);
   const frameIds = new Set(frames.map((frame) => frame.id));
+  const [expanded, setExpanded] = useState(() => new Set());
+
+  // When a single piece of a group is selected, open that group to show it.
+  useEffect(() => {
+    const counts = new Map();
+    for (const el of elements) {
+      if (!el.groupId) continue;
+      const entry = counts.get(el.groupId) ?? { total: 0, selected: 0 };
+      entry.total += 1;
+      if (selectedIds.includes(el.id)) entry.selected += 1;
+      counts.set(el.groupId, entry);
+    }
+    const partial = [];
+    for (const [groupId, count] of counts) {
+      if (count.selected > 0 && count.selected < count.total) partial.push(groupId);
+    }
+    if (!partial.length) return;
+    setExpanded((previous) => {
+      if (partial.every((groupId) => previous.has(groupId))) return previous;
+      const next = new Set(previous);
+      partial.forEach((groupId) => next.add(groupId));
+      return next;
+    });
+  }, [elements, selectedIds]);
+
+  const toggleGroup = (groupId) => {
+    setExpanded((previous) => {
+      const next = new Set(previous);
+      if (next.has(groupId)) next.delete(groupId);
+      else next.add(groupId);
+      return next;
+    });
+  };
 
   const elementLabel = (el, index) => {
     if (el.type === 'frame') return el.name || t('design.frames.defaultName', { number: index + 1 });
@@ -88,6 +148,29 @@ export default function DesignLayers({
     }
     return t(`design.elementTypes.${el.type}`);
   };
+
+  const renderActions = (primaryId, ids, hidden, locked) => (
+    <span className="layer-actions">
+      <button
+        type="button"
+        className="layer-btn"
+        onClick={() => onToggleHidden(primaryId, ids)}
+        aria-label={hidden ? t('design.layers.show') : t('design.layers.hide')}
+        title={hidden ? t('design.layers.show') : t('design.layers.hide')}
+      >
+        {hidden ? <EyeOff size={13} aria-hidden="true" /> : <Eye size={13} aria-hidden="true" />}
+      </button>
+      <button
+        type="button"
+        className="layer-btn"
+        onClick={() => onToggleLocked(primaryId, ids)}
+        aria-label={locked ? t('design.layers.unlock') : t('design.layers.lock')}
+        title={locked ? t('design.layers.unlock') : t('design.layers.lock')}
+      >
+        {locked ? <Lock size={13} aria-hidden="true" /> : <LockOpen size={13} aria-hidden="true" />}
+      </button>
+    </span>
+  );
 
   const renderRow = (el, labelIndex, indent = false) => {
     const Icon = TYPE_ICONS[el.type] ?? Square;
@@ -112,7 +195,7 @@ export default function DesignLayers({
           <button
             type="button"
             className="layer-row-main"
-            onClick={(event) => onSelect(el.id, event.shiftKey)}
+            onClick={(event) => onSelect(el.id, event.shiftKey, indent)}
             aria-pressed={selected}
           >
             <span className="layer-icon" aria-hidden="true"><Icon size={13} /></span>
@@ -128,29 +211,58 @@ export default function DesignLayers({
             aria-pressed={selected}
           />
         )}
-        <span className="layer-actions">
-          <button
-            type="button"
-            className="layer-btn"
-            onClick={() => onToggleHidden(el.id)}
-            aria-label={el.hidden ? t('design.layers.show') : t('design.layers.hide')}
-            title={el.hidden ? t('design.layers.show') : t('design.layers.hide')}
-          >
-            {el.hidden ? <EyeOff size={13} aria-hidden="true" /> : <Eye size={13} aria-hidden="true" />}
-          </button>
-          <button
-            type="button"
-            className="layer-btn"
-            onClick={() => onToggleLocked(el.id)}
-            aria-label={el.locked ? t('design.layers.unlock') : t('design.layers.lock')}
-            title={el.locked ? t('design.layers.unlock') : t('design.layers.lock')}
-          >
-            {el.locked ? <Lock size={13} aria-hidden="true" /> : <LockOpen size={13} aria-hidden="true" />}
-          </button>
-        </span>
+        {renderActions(el.id, [el.id], Boolean(el.hidden), Boolean(el.locked))}
       </li>
     );
   };
+
+  const renderTree = (siblings, labelIndex, indent = false) => buildTree(siblings).map((item) => {
+    if (item.kind === 'element') return renderRow(item.el, labelIndex, indent);
+    const { groupId, members } = item;
+    const open = expanded.has(groupId);
+    const memberIds = members.map((member) => member.id);
+    const selectedCount = memberIds.filter((id) => selectedIds.includes(id)).length;
+    const whole = selectedCount === members.length;
+    const partial = selectedCount > 0 && !whole;
+    const groupHidden = members.every((member) => member.hidden);
+    const groupLocked = members.every((member) => member.locked);
+    return (
+      <li key={groupId} className="layer-group-block" data-layer-group={groupId}>
+        <ul className="layer-list">
+          <li
+            className={`layer-row layer-group-row${whole ? ' is-selected' : ''}${partial ? ' is-partial' : ''}${groupHidden ? ' is-hidden' : ''}`}
+            data-layer-group-row={groupId}
+          >
+            <button
+              type="button"
+              className="layer-group-toggle"
+              onClick={() => toggleGroup(groupId)}
+              aria-expanded={open}
+              aria-label={open ? t('design.layers.collapseGroup') : t('design.layers.expandGroup')}
+              title={open ? t('design.layers.collapseGroup') : t('design.layers.expandGroup')}
+            >
+              {open ? <ChevronDown size={13} aria-hidden="true" /> : <ChevronRight size={13} aria-hidden="true" />}
+            </button>
+            <button
+              type="button"
+              className="layer-row-main"
+              onClick={(event) => onSelect(members[0].id, event.shiftKey)}
+              aria-pressed={whole}
+            >
+              <span className="layer-icon" aria-hidden="true"><GroupIcon size={13} /></span>
+              <span className="layer-name">{t('design.layers.groupLabel', { count: members.length })}</span>
+            </button>
+            {renderActions(members[0].id, memberIds, groupHidden, groupLocked)}
+          </li>
+        </ul>
+        {open && (
+          <ul className="layer-list layer-children">
+            {members.map((member) => renderRow(member, labelIndex, true))}
+          </ul>
+        )}
+      </li>
+    );
+  });
 
   const rootElements = elements.filter((el) => el.type !== 'frame' && (!el.frameId || !frameIds.has(el.frameId)));
 
@@ -180,7 +292,7 @@ export default function DesignLayers({
                       <ul className="layer-list">{renderRow(frame, frameIndex)}</ul>
                       {children.length > 0 && (
                         <ul className="layer-list layer-children">
-                          {[...children].reverse().map((el) => renderRow(el, frameIndex, true))}
+                          {renderTree(children, frameIndex, true)}
                         </ul>
                       )}
                     </li>
@@ -193,7 +305,7 @@ export default function DesignLayers({
             <section className="layer-group" aria-label={t('design.layers.rootTitle')}>
               <span className="mono-label">{frames.length ? t('design.layers.rootTitle') : t('design.layers.title')}</span>
               <ul className="layer-list">
-                {[...rootElements].reverse().map((el) => renderRow(el, 0))}
+                {renderTree(rootElements, 0)}
               </ul>
             </section>
           )}

@@ -64,6 +64,7 @@ export default function ShortcutsModal({ onClose }) {
         <ShortcutRow keys={['Suppr']} label={t('shortcuts.delete')} />
         <ShortcutRow keys={['Échap']} label={t('shortcuts.deselect')} />
         <ShortcutRow keys={[isEn ? 'Double-click' : 'Double-clic']} label={t('shortcuts.editText')} />
+        <ShortcutRow keys={['Ctrl', 'Clic']} label={t('common.selectPiece')} />
       </section>
       <section className="shortcut-group">
         <h3>{t('shortcuts.presentTitle')}</h3>

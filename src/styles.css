@@ -9735,3 +9735,49 @@ html[data-theme="light"] .activity-action.is-moved {
     padding: 10px 14px;
   }
 }
+
+/* ==========================================================================
+   Espace design — groupes modulaires et contour des formes
+   ========================================================================== */
+
+.layer-frame-block,
+.layer-group-block {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.layer-group-row {
+  gap: 2px;
+}
+
+.layer-group-toggle {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.layer-group-toggle:hover {
+  color: var(--text);
+}
+
+.layer-group-row .layer-row-main {
+  padding-left: 0;
+}
+
+.layer-group-row.is-partial {
+  border-left: 2px solid var(--accent);
+  background: rgba(137, 87, 229, 0.06);
+}
+
+.design-piece-hint {
+  margin-top: 8px;
+}

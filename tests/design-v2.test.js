@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { call, loginDev, startServer } from './helpers.js';
-import { normalizeImportedDesign, sceneToSvg } from '../src/lib/design.js';
+import { elementToSvg, normalizeImportedDesign, sceneToSvg } from '../src/lib/design.js';
 import {
   addFrameToBoard,
   alignSelection,
@@ -11,10 +11,13 @@ import {
   frameAtPoint,
   getFrames,
   groupSelection,
+  moveElements,
+  patchElements,
   pasteSelection,
   reparentMoved,
   reorderSelection,
   resizeElementsByHandle,
+  selectionElements,
   setSelectionBox,
   ungroupSelection,
 } from '../src/lib/designFrames.js';
@@ -260,6 +263,133 @@ test('NOYAU — design v2 : planches, sélection multiple, calques', async (t) =
         body: { title: 'Frame imbriqué', scene: { elements: [{ ...frame, frameId: 'f2' }] } },
       });
       assert.equal(frameWithParent.status, 422);
+    } finally {
+      await srv.stop();
+      srv.cleanup();
+    }
+  });
+});
+
+
+test('NOYAU — design : pièces de groupe modulaires et contour des formes', async (t) => {
+  const block = () => [
+    rect('r1', 0, 0, 200, 120, { fill: '#8957e5', groupId: 'g1', frameId: 'f1' }),
+    rect('r2', 24, 24, 80, 20, { fill: '#f4f4f5', groupId: 'g1', frameId: 'f1' }),
+    { id: 't1', type: 'text', x: 24, y: 60, w: 120, h: 24, text: 'Bouton', fontSize: 14, color: '#0e0e10', strokeWidth: 1, opacity: 1, groupId: 'g1', frameId: 'f1' },
+    rect('other', 300, 0, 40, 40, { frameId: 'f1' }),
+  ];
+
+  await t.test('une pièce de groupe se déplace, se redimensionne et se recolore seule', () => {
+    const elements = block();
+    const pieceIds = ['r2'];
+    const selected = selectionElements(elements, pieceIds);
+    assert.equal(selected.length, 1);
+    assert.equal(selected[0].id, 'r2');
+
+    // Moving one piece leaves its siblings and their coordinates untouched.
+    const moved = moveElements(elements, pieceIds, 10, 5);
+    assert.deepEqual([moved.find((el) => el.id === 'r2').x, moved.find((el) => el.id === 'r2').y], [34, 29]);
+    assert.deepEqual([moved.find((el) => el.id === 'r1').x, moved.find((el) => el.id === 't1').y], [0, 60]);
+
+    // Resizing one piece scales only that piece.
+    const resized = resizeElementsByHandle(elements, ['t1'], 'e', 40, 0);
+    assert.equal(resized.find((el) => el.id === 't1').w, 160);
+    assert.equal(resized.find((el) => el.id === 'r2').w, 80);
+
+    const boxed = setSelectionBox(elements, ['r2'], { x: 50, y: 60, w: 100, h: 50 }).find((el) => el.id === 'r2');
+    assert.deepEqual([boxed.x, boxed.y, boxed.w, boxed.h], [50, 60, 100, 50]);
+
+    // A style patch on a piece changes only that element.
+    const patched = patchElements(elements, ['r2'], { fill: '#e5484d', strokeWidth: 0 });
+    assert.equal(patched.find((el) => el.id === 'r2').fill, '#e5484d');
+    assert.equal(patched.find((el) => el.id === 'r2').strokeWidth, 0);
+    assert.equal(patched.find((el) => el.id === 'r1').fill, '#8957e5');
+
+    // Selecting the whole block still moves every member together.
+    const whole = moveElements(elements, ['r1', 'r2', 't1'], 5, 5);
+    assert.ok(['r1', 'r2', 't1'].every((id) => whole.find((el) => el.id === id).x === elements.find((el) => el.id === id).x + 5));
+  });
+
+  await t.test('dupliquer ou copier une pièce la détache ; le bloc entier garde son groupe', () => {
+    const elements = block();
+    const piece = duplicateSelection(elements, ['r2']);
+    const copy = piece.elements[piece.elements.length - 1];
+    assert.equal(copy.id, piece.ids[0]);
+    assert.equal(copy.groupId, undefined);
+    assert.equal(piece.elements.filter((el) => el.groupId === 'g1').length, 3);
+
+    const whole = duplicateSelection(elements, ['r1', 'r2', 't1']);
+    const copies = whole.elements.filter((el) => whole.ids.includes(el.id));
+    assert.equal(copies.length, 3);
+    assert.ok(copies.every((el) => el.groupId && el.groupId !== 'g1'));
+    assert.equal(new Set(copies.map((el) => el.groupId)).size, 1);
+
+    const clip = copySelection(elements, ['r2']);
+    assert.equal(clip.length, 1);
+    const pasted = pasteSelection(elements, clip);
+    assert.equal(pasted.ids.length, 1);
+    assert.equal(pasted.elements.find((el) => el.id === pasted.ids[0]).groupId, undefined);
+
+    // Deleting/suppressing one piece is done by exact ids (editor uses the same list).
+    const exact = selectionElements(elements, ['r2']);
+    assert.deepEqual(exact.map((el) => el.id), ['r2']);
+  });
+
+  await t.test('dégrouper depuis une pièce casse tout le bloc', () => {
+    const elements = block();
+    const ungrouped = ungroupSelection(elements, ['r2']);
+    assert.equal(ungrouped.filter((el) => el.groupId === 'g1').length, 0);
+    assert.equal(ungrouped.filter((el) => el.id !== 'other').length, 3);
+  });
+
+  await t.test('contour désactivable (strokeWidth 0) : rendu, SVG et import', async () => {
+    const shape = rect('s', 10, 20, 100, 60, { fill: '#8957e5', strokeWidth: 0, color: '#f4f4f5' });
+    const svg = elementToSvg(shape);
+    assert.match(svg, /fill="#8957e5"/);
+    assert.doesNotMatch(svg, /stroke=/);
+    assert.match(svg, /opacity="1"/);
+
+    // With an outline and no fill: stroke only.
+    const outline = rect('o', 0, 0, 50, 50, { strokeWidth: 2, color: '#f4f4f5' });
+    const outlineSvg = elementToSvg(outline);
+    assert.match(outlineSvg, /fill="none"/);
+    assert.match(outlineSvg, /stroke="#f4f4f5" stroke-width="2"/);
+
+    // A zero-width freehand stroke is not drawn.
+    const pen = { id: 'p', type: 'stroke', x: 0, y: 0, w: 0, h: 0, color: '#f4f4f5', strokeWidth: 0, opacity: 1, points: [[0, 0], [10, 10]] };
+    assert.equal(elementToSvg(pen), '');
+
+    const imported = normalizeImportedDesign({
+      title: 'Formes',
+      scene: { elements: [shape, outline] },
+    }).scene.elements;
+    assert.equal(imported.find((el) => el.id === 's').strokeWidth, 0);
+    assert.equal(imported.find((el) => el.id === 's').fill, '#8957e5');
+    assert.equal(imported.find((el) => el.id === 'o').strokeWidth, 2);
+  });
+
+  await t.test('API : strokeWidth 0 accepté, négatif refusé', async () => {
+    const srv = await startServer();
+    try {
+      const session = await loginDev(srv.base);
+      const ui = (urlPath, options = {}) => call(srv.base, urlPath, { cookie: session.cookie, csrf: session.csrf, ...options });
+      const filled = {
+        id: 'shape', type: 'ellipse', x: 0, y: 0, w: 80, h: 80, fill: '#e5484d', color: '#f4f4f5', strokeWidth: 0, opacity: 1, radius: 12,
+      };
+      const created = await ui('/api/app/designs', {
+        method: 'POST',
+        body: { title: 'Formes', scene: { elements: [filled] } },
+      });
+      assert.equal(created.status, 201);
+      const stored = created.json.data.scene.elements[0];
+      assert.equal(stored.strokeWidth, 0);
+      assert.equal(stored.fill, '#e5484d');
+
+      const negative = await ui('/api/app/designs', {
+        method: 'POST',
+        body: { title: 'Négatif', scene: { elements: [{ ...filled, strokeWidth: -1 }] } },
+      });
+      assert.equal(negative.status, 422);
     } finally {
       await srv.stop();
       srv.cleanup();

@@ -166,12 +166,14 @@ export function elementBounds(el) {
 }
 
 export function strokeWidthFor(el) {
-  const base = Math.max(0.5, finiteNumber(el.strokeWidth, 4));
+  const raw = finiteNumber(el.strokeWidth, 4);
   if (el.type === 'stroke' || el.type === 'highlighter') {
+    const base = Math.max(0.5, raw);
     const pressure = clamp(finiteNumber(el.pressure, 0.5), 0, 1);
     return base * (0.55 + pressure * 0.9);
   }
-  return base;
+  // 0 means "no outline": shapes keep only their fill.
+  return Math.max(0, raw);
 }
 
 export function boundsIntersect(a, b, pad = 0) {
@@ -473,13 +475,14 @@ export function drawElement(ctx, el) {
   const opacity = clamp(finiteNumber(el.opacity, 1), 0.05, 1);
   const color = validColor(el.color);
   const width = strokeWidthFor(el);
+  if (width <= 0 && (el.type === 'stroke' || el.type === 'highlighter' || el.type === 'line' || el.type === 'arrow')) return;
   ctx.save();
   ctx.globalAlpha = opacity;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
   ctx.strokeStyle = color;
   ctx.fillStyle = color;
-  ctx.lineWidth = width;
+  ctx.lineWidth = width > 0 ? width : 1;
 
   if (el.type === 'frame') {
     const bounds = elementBounds(el);
@@ -711,13 +714,15 @@ export function elementToSvg(el) {
   const opacity = clamp(finiteNumber(el.opacity, 1), 0.05, 1);
   const color = validColor(el.color);
   const width = strokeWidthFor(el);
-  const common = `opacity="${opacity}" stroke="${color}" stroke-width="${round(width)}" stroke-linecap="round" stroke-linejoin="round"`;
+  const strokeOff = finiteNumber(el.strokeWidth, 1) <= 0;
+  if ((strokeOff || width <= 0) && (el.type === 'stroke' || el.type === 'highlighter' || el.type === 'line' || el.type === 'arrow')) return '';
+  const common = `opacity="${opacity}"${width > 0 ? ` stroke="${color}" stroke-width="${round(width)}" stroke-linecap="round" stroke-linejoin="round"` : ''}`;
   if (el.type === 'frame') {
     const b = elementBounds(el);
     const radius = clamp(finiteNumber(el.radius, 0), 0, 400);
     const fill = validColor(el.fill, '#0e0e10');
     const rx = radius > 0 ? ` rx="${round(radius)}" ry="${round(radius)}"` : '';
-    return `<rect x="${round(b.x)}" y="${round(b.y)}" width="${round(b.w)}" height="${round(b.h)}"${rx} fill="${fill}" stroke="${color}" stroke-width="${round(width)}" opacity="${opacity}"/>`;
+    return `<rect x="${round(b.x)}" y="${round(b.y)}" width="${round(b.w)}" height="${round(b.h)}"${rx} fill="${fill}" ${width > 0 ? `stroke="${color}" stroke-width="${round(width)}"` : ''} opacity="${opacity}"/>`;
   }
   if (el.type === 'image') {
     const b = elementBounds(el);
@@ -982,7 +987,7 @@ function sanitizeElement(raw) {
     id: typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim().slice(0, 64) : newId(),
     type: raw.type,
     color,
-    strokeWidth: clamp(finiteNumber(raw.strokeWidth, 4), 0.5, 120),
+    strokeWidth: clamp(finiteNumber(raw.strokeWidth, 4), 0, 120),
     opacity: clamp(finiteNumber(raw.opacity, 0.05), 0.05, 1),
     ...(typeof raw.groupId === 'string' && raw.groupId.trim()
       ? { groupId: raw.groupId.trim().slice(0, 64) }
@@ -1043,7 +1048,7 @@ function sanitizeElement(raw) {
       w: clamp(finiteNumber(raw.w, 400), 8, 100000),
       h: clamp(finiteNumber(raw.h, 300), 8, 100000),
       src: raw.src,
-      strokeWidth: clamp(finiteNumber(raw.strokeWidth, 0.5), 0.5, 120),
+      strokeWidth: clamp(finiteNumber(raw.strokeWidth, 0.5), 0, 120),
     };
   }
   if (raw.type === 'text') {

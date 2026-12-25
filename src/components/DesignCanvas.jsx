@@ -625,14 +625,25 @@ const DesignCanvas = forwardRef(function DesignCanvas({
       if (hit) {
         const now = Date.now();
         const last = lastClickRef.current;
-        if (now - last.time < 350 && last.id === hit.id && (hit.type === 'text' || hit.type === 'note')) {
-          lastClickRef.current = { time: 0, id: null };
-          requestEdit?.(hit);
-          gestureRef.current = null;
-          return;
+        // Ctrl/⌘+click selects one piece inside a group; plain click selects the whole block.
+        const deep = event.ctrlKey || event.metaKey;
+        if (now - last.time < 350 && last.id === hit.id) {
+          if (hit.type === 'text' || hit.type === 'note') {
+            lastClickRef.current = { time: 0, id: null };
+            requestEdit?.(hit);
+            gestureRef.current = null;
+            return;
+          }
+          // Double-click on a grouped shape enters the block and selects only that piece.
+          if (hit.groupId && !deep) {
+            lastClickRef.current = { time: 0, id: null };
+            selectMany([hit.id]);
+            gestureRef.current = { mode: 'move', bases: moveBases(current, [hit.id]), startWorld: [wx, wy], previews: moveBases(current, [hit.id]), moved: false, selectionIds: [hit.id] };
+            return;
+          }
         }
         lastClickRef.current = { time: now, id: hit.id };
-        const groupIds = [...expandGroups(current, [hit.id])];
+        const groupIds = deep ? [hit.id] : [...expandGroups(current, [hit.id])];
         if (event.shiftKey) {
           const already = groupIds.every((id) => currentSelected.includes(id));
           const nextSelection = already
@@ -642,7 +653,8 @@ const DesignCanvas = forwardRef(function DesignCanvas({
           gestureRef.current = null;
           return;
         }
-        const already = groupIds.every((id) => currentSelected.includes(id));
+        // Keep a deliberate single-piece selection when clicking inside it.
+        const already = currentSelected.includes(hit.id) || groupIds.every((id) => currentSelected.includes(id));
         const nextSelection = already ? currentSelected : groupIds;
         if (!already) selectMany(nextSelection);
         const bases = moveBases(current, nextSelection);

@@ -452,7 +452,7 @@ const designElementBase = {
   id: z.string().trim().min(1).max(64),
   type: z.enum(DESIGN_ELEMENT_TYPES),
   color: colorSchema,
-  strokeWidth: z.number().finite().min(0.5).max(120),
+  strokeWidth: z.number().finite().min(0).max(120),
   opacity: z.number().finite().min(0.05).max(1).default(1),
 };
 

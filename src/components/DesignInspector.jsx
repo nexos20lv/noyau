@@ -119,9 +119,15 @@ export default function DesignInspector({
   const selectedIsFrame = single?.type === 'frame';
   const isMulti = selected.length > 1;
   const bounds = selected.length ? elementsBounds(selected) : null;
+  const STROKE_TYPES = ['rect', 'ellipse', 'line', 'arrow', 'stroke', 'highlighter', 'frame'];
   const hasText = selected.some((el) => el.type === 'text' || el.type === 'note');
   const hasRoundable = selected.some((el) => ['rect', 'frame', 'image'].includes(el.type));
   const hasFillable = selected.some((el) => el.type === 'rect' || el.type === 'ellipse');
+  const hasStrokeToggle = selected.some((el) => ['rect', 'ellipse', 'frame'].includes(el.type));
+  const hasStrokeWidth = selected.some((el) => STROKE_TYPES.includes(el.type));
+  const firstStrokeable = selected.find((el) => STROKE_TYPES.includes(el.type)) ?? null;
+  const strokeOn = firstStrokeable ? Number(firstStrokeable.strokeWidth ?? 4) > 0 : true;
+  const thickness = Math.max(0, Math.min(32, Math.round(firstStrokeable?.strokeWidth ?? strokeWidth)));
   const hasGroup = selected.some((el) => el.groupId);
   const first = selected[0] ?? null;
   const firstText = selected.find((el) => el.type === 'text' || el.type === 'note') ?? null;
@@ -235,6 +241,12 @@ export default function DesignInspector({
                 <span>{t('design.inspector.group')}</span>
               </button>
             )}
+            {single?.groupId && (
+              <button type="button" className="btn btn-sm btn-ghost" onClick={actions.selectGroup}>
+                <Group size={13} aria-hidden="true" />
+                <span>{t('design.inspector.selectGroup')}</span>
+              </button>
+            )}
             {hasGroup && (
               <button type="button" className="btn btn-sm btn-ghost" onClick={actions.ungroup}>
                 <Ungroup size={13} aria-hidden="true" />
@@ -252,6 +264,9 @@ export default function DesignInspector({
               <span>{t('design.panel.deleteElement')}</span>
             </button>
           </div>
+          {single?.groupId && (
+            <p className="design-panel-hint design-piece-hint">{t('design.inspector.pieceHint')}</p>
+          )}
 
           <section className="design-section design-appearance">
             <span className="mono-label">{t('design.inspector.appearance')}</span>
@@ -331,18 +346,43 @@ export default function DesignInspector({
                 />
               </div>
             )}
-            <label className="design-range">
-              <span className="mono-label">{t('design.panel.thickness')}</span>
-              <span className="mono">{Math.round(strokeWidth)} PX</span>
-              <input
-                type="range"
-                min="1"
-                max="32"
-                step="1"
-                value={strokeWidth}
-                onChange={(event) => actions.strokeWidthChange(Number(event.target.value))}
-              />
-            </label>
+            {hasStrokeToggle && (
+              <div className="design-fill-row">
+                <label className="design-check">
+                  <input
+                    type="checkbox"
+                    checked={strokeOn}
+                    onChange={(event) => actions.strokeToggle(event.target.checked)}
+                  />
+                  <span>{t('design.inspector.stroke')}</span>
+                </label>
+                <input
+                  type="color"
+                  className="design-fill-color"
+                  value={firstStrokeable?.color ?? color}
+                  onChange={(event) => actions.patch(
+                    { color: event.target.value },
+                    (el) => STROKE_TYPES.includes(el.type),
+                  )}
+                  aria-label={t('design.inspector.strokeColor')}
+                  title={t('design.inspector.strokeColor')}
+                />
+              </div>
+            )}
+            {hasStrokeWidth && (
+              <label className="design-range">
+                <span className="mono-label">{t('design.panel.thickness')}</span>
+                <span className="mono">{thickness} PX</span>
+                <input
+                  type="range"
+                  min="0"
+                  max="32"
+                  step="1"
+                  value={thickness}
+                  onChange={(event) => actions.strokeWidthChange(Number(event.target.value))}
+                />
+              </label>
+            )}
             <label className="design-range">
               <span className="mono-label">{t('design.panel.textSize')}</span>
               <span className="mono">{fontSize} PX</span>
