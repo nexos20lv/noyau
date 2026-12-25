@@ -56,6 +56,7 @@ const DesignCanvas = forwardRef(function DesignCanvas({
   onCommit,
   onRequestText,
   onScaleChange,
+  flows,
 }, ref) {
   const stageRef = useRef(null);
   const canvasRef = useRef(null);
@@ -82,6 +83,7 @@ const DesignCanvas = forwardRef(function DesignCanvas({
     onSelect,
     onCommit,
     onRequestText,
+    flows,
   };
   elementsRef.current = elements;
   selectedRef.current = selectedId;
@@ -137,6 +139,32 @@ const DesignCanvas = forwardRef(function DesignCanvas({
       } else {
         drawElement(ctx, draft);
       }
+    }
+    // Flow connectors between a hotspot and its target screen.
+    for (const flow of propsRef.current.flows ?? []) {
+      const lw = 2 / view.scale;
+      ctx.save();
+      ctx.strokeStyle = 'rgba(137, 87, 229, 0.85)';
+      ctx.fillStyle = 'rgba(137, 87, 229, 0.85)';
+      ctx.lineWidth = lw;
+      ctx.setLineDash([6 / view.scale, 4 / view.scale]);
+      ctx.beginPath();
+      ctx.moveTo(flow.x1, flow.y1);
+      ctx.lineTo(flow.x2, flow.y2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const angle = Math.atan2(flow.y2 - flow.y1, flow.x2 - flow.x1);
+      const size = 10 / view.scale;
+      ctx.beginPath();
+      ctx.moveTo(flow.x2, flow.y2);
+      ctx.lineTo(flow.x2 - size * Math.cos(angle - 0.45), flow.y2 - size * Math.sin(angle - 0.45));
+      ctx.lineTo(flow.x2 - size * Math.cos(angle + 0.45), flow.y2 - size * Math.sin(angle + 0.45));
+      ctx.closePath();
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(flow.x1, flow.y1, 4 / view.scale, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
     ctx.restore();
 

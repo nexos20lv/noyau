@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { call, loginDev, startServer } from './helpers.js';
 import { STENCILS, buildStencil } from '../src/lib/designStencils.js';
-import { snapMove } from '../src/lib/design.js';
-import { buildDevPrompt, findScreens, scenePalette } from '../src/lib/designSpec.js';
+import { snapMove, syncComponentStyle } from '../src/lib/design.js';
+import { buildDevPrompt, buildFlowLines, findScreens, scenePalette } from '../src/lib/designSpec.js';
+import { buildPdfBytes } from '../src/lib/pdf.js';
 
 test('NOYAU — espace design et PWA', async (t) => {
   const srv = await startServer();
@@ -39,7 +40,7 @@ test('NOYAU — espace design et PWA', async (t) => {
       },
       {
         id: 'r1', type: 'rect', color: '#8957e5', strokeWidth: 3, opacity: 1,
-        x: 20, y: 600, w: 300, h: 120, groupId: 'g-nav',
+        x: 20, y: 600, w: 300, h: 120, groupId: 'g-nav', componentId: 'c-nav', flowTo: 'g-nav',
       },
       {
         id: 't2', type: 'text', color: '#f4f4f5', strokeWidth: 1, opacity: 1,
@@ -58,6 +59,8 @@ test('NOYAU — espace design et PWA', async (t) => {
     assert.equal(board.scene.elements.length, 5);
     assert.equal(board.scene.elements.find((el) => el.id === 'r1').groupId, 'g-nav');
     assert.equal(board.scene.elements.find((el) => el.id === 't2').groupId, 'g-nav');
+    assert.equal(board.scene.elements.find((el) => el.id === 'r1').componentId, 'c-nav');
+    assert.equal(board.scene.elements.find((el) => el.id === 'r1').flowTo, 'g-nav');
     const { id } = board;
 
     const list = await ui('/api/app/designs');
@@ -226,4 +229,50 @@ test('NOYAU — analyse design : accrochage, écrans, palette, spécification', 
   assert.match(en, /Development specification — Maquette deux écrans/);
   assert.match(en, /Home · desktop/);
   assert.match(en, /Implementation rules/);
+});
+
+
+test('NOYAU — composants liés, flux et PDF multi-pages', () => {
+  // Linked component copies: a style patch on one copy reaches the same element index in each copy.
+  const master = [
+    { id: 'm1', type: 'rect', groupId: 'g-master', componentId: 'c-card', x: 0, y: 0, w: 100, h: 60, color: '#27272c', strokeWidth: 1, opacity: 1 },
+    { id: 'm2', type: 'text', groupId: 'g-master', componentId: 'c-card', x: 10, y: 10, w: 80, h: 20, color: '#f4f4f5', strokeWidth: 1, opacity: 1, text: 'Carte', fontSize: 14 },
+  ];
+  const copy = [
+    { id: 'k1', type: 'rect', groupId: 'g-copy', componentId: 'c-card', x: 200, y: 0, w: 100, h: 60, color: '#27272c', strokeWidth: 1, opacity: 1 },
+    { id: 'k2', type: 'text', groupId: 'g-copy', componentId: 'c-card', x: 210, y: 10, w: 80, h: 20, color: '#f4f4f5', strokeWidth: 1, opacity: 1, text: 'Carte', fontSize: 14 },
+  ];
+  const synced = syncComponentStyle([...master, ...copy], ['m1'], { color: '#8957e5' });
+  assert.equal(synced.find((el) => el.id === 'm1').color, '#8957e5');
+  assert.equal(synced.find((el) => el.id === 'k1').color, '#8957e5');
+  assert.equal(synced.find((el) => el.id === 'm2').color, '#f4f4f5');
+  assert.equal(synced.find((el) => el.id === 'k2').color, '#f4f4f5');
+
+  // Flows: an element with flowTo a screen produces a connector line to that screen.
+  const stencil = (id) => STENCILS.find((item) => item.id === id);
+  const home = buildStencil(stencil('screenHomeDesktop'), 400, 400, 'g-home');
+  const pricing = buildStencil(stencil('screenPricing'), 1900, 400, 'g-pricing');
+  const button = home.elements.find((el) => el.type === 'rect');
+  const withFlow = [...home.elements, ...pricing.elements].map((el) => (el.id === button.id ? { ...el, flowTo: 'g-pricing' } : el));
+  const lines = buildFlowLines(withFlow);
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0].targetId, 'g-pricing');
+  assert.ok(lines[0].x2 > lines[0].x1);
+
+  // PDF: two pages, each with its title, JPEG stream and valid xref table.
+  const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xd9]);
+  const pdf = buildPdfBytes([
+    { title: 'Maquette — Accueil', jpeg, imgW: 1200, imgH: 1080 },
+    { title: 'Maquette — Tarifs', jpeg, imgW: 1200, imgH: 1010 },
+  ], { background: '#0e0e10' });
+  const text = Buffer.from(pdf).toString('latin1');
+  assert.ok(text.startsWith('%PDF-1.4'));
+  assert.match(text, /\/Count 2/);
+  assert.match(text, /\/Filter \/DCTDecode/);
+  assert.match(text, /Maquette - Accueil/);
+  assert.match(text, /Maquette - Tarifs/);
+  assert.match(text, /startxref/);
+  assert.ok(text.endsWith('%%EOF\n'));
+  const xrefAt = Number(text.slice(text.lastIndexOf('startxref') + 10).trim().split('\n')[0]);
+  assert.equal(text.slice(xrefAt, xrefAt + 4), 'xref');
 });

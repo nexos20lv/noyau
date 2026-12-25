@@ -57,6 +57,36 @@ export function findScreens(elements) {
   return screens;
 }
 
+export function screenDisplayName(screen, index, lang = 'fr') {
+  if (screen.stencilId) return stencilName(screen.stencilId, lang);
+  return lang === 'en' ? `Screen ${index + 1}` : `Écran ${index + 1}`;
+}
+
+/** Connector lines between elements that have flowTo and their target screen. */
+export function buildFlowLines(elements) {
+  const screens = findScreens(elements);
+  if (!screens.length) return [];
+  const byId = new Map(screens.map((screen) => [screen.id, screen]));
+  const lines = [];
+  for (const el of elements) {
+    if (!el.flowTo) continue;
+    const target = byId.get(el.flowTo);
+    if (!target) continue;
+    const sb = elementBounds(el);
+    const tb = target.bounds;
+    const toRight = tb.x + tb.w / 2 >= sb.x + sb.w / 2;
+    lines.push({
+      id: el.id,
+      targetId: target.id,
+      x1: toRight ? sb.x + sb.w : sb.x,
+      y1: sb.y + sb.h / 2,
+      x2: toRight ? tb.x : tb.x + tb.w,
+      y2: tb.y + tb.h / 2,
+    });
+  }
+  return lines;
+}
+
 /** Most used colors on the board (background excluded). */
 export function scenePalette(elements, background, limit = 12) {
   const counts = new Map();

@@ -44,11 +44,12 @@ import {
   newId,
   sceneToPngDataUrl,
   sceneToSvg,
+  syncComponentStyle,
   textLayout,
   translateElement,
 } from '../lib/design.js';
 import { STENCILS, STENCIL_CATEGORIES, buildStencil } from '../lib/designStencils.js';
-import { findScreens, scenePalette } from '../lib/designSpec.js';
+import { buildFlowLines, findScreens, scenePalette, screenDisplayName } from '../lib/designSpec.js';
 import { useI18n } from '../lib/i18n.jsx';
 
 const TOOLS = [
@@ -134,7 +135,7 @@ function TextEntryModal({ request, color, fontSize, onCancel, onSubmit }) {
 }
 
 export default function DesignEditor({ design, onExit, onSavedMeta, onAuthLost }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   const { push } = useToast();
   const canvasRef = useRef(null);
 
@@ -206,6 +207,14 @@ export default function DesignEditor({ design, onExit, onSavedMeta, onAuthLost }
     [screens, selected],
   );
   const boardPalette = useMemo(() => scenePalette(elements, background), [elements, background]);
+  const flows = useMemo(() => buildFlowLines(elements), [elements]);
+  const selectedComponentId = selectedGroup.find((el) => el.componentId)?.componentId ?? null;
+  const componentCopies = useMemo(() => {
+    if (!selectedComponentId) return 0;
+    return new Set(
+      elements.filter((el) => el.componentId === selectedComponentId).map((el) => el.groupId ?? el.id),
+    ).size;
+  }, [elements, selectedComponentId]);
 
   const libraryItems = useMemo(() => {
     const query = libraryQuery.trim().toLowerCase();
@@ -354,10 +363,12 @@ export default function DesignEditor({ design, onExit, onSavedMeta, onAuthLost }
 
   const updateSelected = (patch, filter = null) => {
     if (!selectedGroup.length) return;
-    const targets = new Set(
-      selectedGroup.filter((el) => !filter || filter(el)).map((el) => el.id),
+    const next = syncComponentStyle(
+      elementsRef.current,
+      selectedGroup.map((el) => el.id),
+      patch,
+      filter,
     );
-    const next = elementsRef.current.map((el) => (targets.has(el.id) ? { ...el, ...patch } : el));
     commit(next, { selectId: selected.id });
   };
 
@@ -440,6 +451,64 @@ export default function DesignEditor({ design, onExit, onSavedMeta, onAuthLost }
     const ids = new Set(selectedGroup.map((el) => el.id));
     const rest = elementsRef.current.filter((el) => !ids.has(el.id));
     const next = dir === 'front' ? [...rest, ...selectedGroup] : [...selectedGroup, ...rest];
+    commit(next, { selectId: selected.id });
+  };
+
+  const handleMakeComponent = () => {
+    if (!selected || selectedGroup.length < 2) return;
+    const componentId = newId();
+    const ids = new Set(selectedGroup.map((el) => el.id));
+    commit(
+      elementsRef.current.map((el) => (ids.has(el.id) ? { ...el, componentId } : el)),
+      { selectId: selected.id },
+    );
+  };
+
+  const handleDetachComponent = () => {
+    if (!selected || !selectedGroup.length) return;
+    const ids = new Set(selectedGroup.map((el) => el.id));
+    commit(
+      elementsRef.current.map((el) => {
+        if (!ids.has(el.id)) return el;
+        const copy = { ...el };
+        delete copy.componentId;
+        return copy;
+      }),
+      { selectId: selected.id },
+    );
+  };
+
+  const handlePlaceComponentCopy = () => {
+    if (!selected || !selectedGroup.length || !selectedComponentId) return;
+    const bounds = elementsBounds(selectedGroup);
+    const dx = bounds.w + 40;
+    const nextGroupId = newId();
+    const copies = selectedGroup.map((el) => ({
+      ...translateElement(el, dx, 0),
+      id: newId(),
+      groupId: nextGroupId,
+      componentId: selectedComponentId,
+    }));
+    const newRight = bounds.x + bounds.w + dx;
+    if (newRight + 40 > width) {
+      setWidth(Math.min(4096, Math.ceil((newRight + 40) / 10) * 10));
+      window.setTimeout(() => canvasRef.current?.fit(), 80);
+    }
+    commit([...elementsRef.current, ...copies], { selectId: copies[0].id });
+    setTool('select');
+  };
+
+  const handleFlowChange = (targetId) => {
+    if (!selected) return;
+    const next = elementsRef.current.map((el) => {
+      if (el.id !== selected.id) return el;
+      if (!targetId) {
+        const copy = { ...el };
+        delete copy.flowTo;
+        return copy;
+      }
+      return { ...el, flowTo: targetId };
+    });
     commit(next, { selectId: selected.id });
   };
 
@@ -669,6 +738,7 @@ export default function DesignEditor({ design, onExit, onSavedMeta, onAuthLost }
             onSelect={setSelectedId}
             onCommit={commit}
             onRequestText={setTextRequest}
+            flows={flows}
             onScaleChange={(value) => setScalePercent(Math.round(value * 100))}
           />
           <div className="design-zoom" role="group" aria-label={t('design.zoomAria')}>
@@ -921,9 +991,71 @@ export default function DesignEditor({ design, onExit, onSavedMeta, onAuthLost }
                     <span>{t('design.panel.deleteElement')}</span>
                   </button>
                 </div>
+                <div className="design-component-box">
+                  <span className="mono-label">{t('design.panel.component')}</span>
+                  {selectedComponentId ? (
+                    <>
+                      <p className="design-panel-hint">
+                        {t('design.panel.componentCopies', { count: componentCopies })} · {t('design.panel.componentHint')}
+                      </p>
+                      <div className="design-selection-actions">
+                        <button type="button" className="btn btn-sm btn-ghost" onClick={handlePlaceComponentCopy}>
+                          <Copy size={13} aria-hidden="true" />
+                          <span>{t('design.panel.placeCopy')}</span>
+                        </button>
+                        <button type="button" className="btn btn-sm btn-ghost" onClick={handleDetachComponent}>
+                          {t('design.panel.detachComponent')}
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      {selectedGroup.length > 1 && (
+                        <div className="design-selection-actions">
+                          <button type="button" className="btn btn-sm btn-ghost" onClick={handleMakeComponent}>
+                            {t('design.panel.makeComponent')}
+                          </button>
+                        </div>
+                      )}
+                      <p className="design-panel-hint">
+                        {selectedGroup.length > 1
+                          ? t('design.panel.componentCreateHint')
+                          : t('design.panel.componentGroupOnly')}
+                      </p>
+                    </>
+                  )}
+                </div>
               </>
             ) : (
               <p className="design-panel-hint">{t('design.panel.noSelection')}</p>
+            )}
+          </section>
+
+          <section className="design-section design-flow-section">
+            <span className="mono-label">{t('design.panel.flowLabel')}</span>
+            {selected ? (
+              <>
+                <label className="field">
+                  <span>{t('design.panel.flowTo')}</span>
+                  <select
+                    value={selected.flowTo ?? ''}
+                    onChange={(event) => handleFlowChange(event.target.value)}
+                    disabled={!screens.length}
+                  >
+                    <option value="">{t('design.panel.flowNone')}</option>
+                    {screens.map((screen, index) => (
+                      <option key={screen.id} value={screen.id}>
+                        {`#${index + 1} · ${screenDisplayName(screen, index, lang)}`}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p className="design-panel-hint">
+                  {screens.length ? t('design.panel.flowHint') : t('design.panel.flowNoScreens')}
+                </p>
+              </>
+            ) : (
+              <p className="design-panel-hint">{t('design.panel.flowNoSelection')}</p>
             )}
           </section>
 

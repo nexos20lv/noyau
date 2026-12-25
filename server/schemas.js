@@ -440,6 +440,8 @@ export const designElementSchema = z
     fill: colorSchema.nullable().optional(),
     pressure: z.number().finite().min(0).max(1).optional(),
     groupId: z.string().trim().min(1).max(64).optional(),
+    componentId: z.string().trim().min(1).max(64).optional(),
+    flowTo: z.string().trim().min(1).max(64).optional(),
   })
   .strict()
   .refine((element) => {

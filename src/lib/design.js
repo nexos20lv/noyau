@@ -302,6 +302,42 @@ export function snapMove(elements, moving, dx, dy, board, threshold = 8) {
   };
 }
 
+/**
+ * Apply a style patch to the selected elements and mirror it on every linked
+ * component copy: the element at the same index in each group that shares the
+ * same componentId receives the same patch.
+ */
+export function syncComponentStyle(elements, selectedIds, patch, filter = null) {
+  const selected = new Set(selectedIds);
+  const idsToPatch = new Set();
+  for (const el of elements) {
+    if (selected.has(el.id) && (!filter || filter(el))) idsToPatch.add(el.id);
+  }
+  const groupsByComponent = new Map();
+  for (const el of elements) {
+    if (!el.componentId || !el.groupId) continue;
+    if (!groupsByComponent.has(el.componentId)) groupsByComponent.set(el.componentId, new Map());
+    const groups = groupsByComponent.get(el.componentId);
+    if (!groups.has(el.groupId)) groups.set(el.groupId, []);
+    groups.get(el.groupId).push(el);
+  }
+  for (const el of elements) {
+    if (!selected.has(el.id) || !el.componentId || !el.groupId) continue;
+    if (filter && !filter(el)) continue;
+    const groups = groupsByComponent.get(el.componentId);
+    if (!groups) continue;
+    const own = groups.get(el.groupId) ?? [];
+    const index = own.findIndex((item) => item.id === el.id);
+    if (index < 0) continue;
+    for (const group of groups.values()) {
+      const match = group[index];
+      if (match && (!filter || filter(match))) idsToPatch.add(match.id);
+    }
+  }
+  if (!idsToPatch.size) return elements;
+  return elements.map((el) => (idsToPatch.has(el.id) ? { ...el, ...patch } : el));
+}
+
 export function hitTestScene(elements, point, tolerance = 6) {
   for (let i = elements.length - 1; i >= 0; i -= 1) {
     if (hitTestElement(elements[i], point, tolerance)) return elements[i];
@@ -724,6 +760,12 @@ function sanitizeElement(raw) {
     opacity: clamp(finiteNumber(raw.opacity, 1), 0.05, 1),
     ...(typeof raw.groupId === 'string' && raw.groupId.trim()
       ? { groupId: raw.groupId.trim().slice(0, 64) }
+      : {}),
+    ...(typeof raw.componentId === 'string' && raw.componentId.trim()
+      ? { componentId: raw.componentId.trim().slice(0, 64) }
+      : {}),
+    ...(typeof raw.flowTo === 'string' && raw.flowTo.trim()
+      ? { flowTo: raw.flowTo.trim().slice(0, 64) }
       : {}),
   };
   if (raw.type === 'stroke' || raw.type === 'highlighter') {

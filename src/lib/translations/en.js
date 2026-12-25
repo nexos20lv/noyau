@@ -1072,6 +1072,20 @@ RULES
       scenePaletteHint: 'Tap a color to use it on new elements and on the selection.',
       scenePaletteEmpty: 'No color yet.',
       scenePaletteUses: '{count} uses',
+      component: 'Component',
+      makeComponent: 'Create component',
+      componentCopies: { one: '{count} linked copy', other: '{count} linked copies' },
+      componentHint: 'Change the color or stroke width: every linked copy follows.',
+      componentCreateHint: 'Create a component to place linked copies next to this block.',
+      componentGroupOnly: 'Select a block (card, button, form) to turn it into a component.',
+      placeCopy: 'Place linked copy',
+      detachComponent: 'Detach',
+      flowLabel: 'Screen flow',
+      flowTo: 'Target screen',
+      flowNone: 'No flow',
+      flowHint: 'In Present mode, tap this element to open the chosen screen. The arrow appears on the board.',
+      flowNoSelection: 'Select a button or text to link it to a screen.',
+      flowNoScreens: 'Add at least two screens on the board to create a flow.',
     },
     shortcutsHint: 'Tip: Shift draws a square, Ctrl/⌘ Z undoes, Delete removes. Two fingers pan and zoom the view.',
     devPrompt: {
@@ -1199,6 +1213,10 @@ RULES
         json: {
           label: 'NOYAU JSON',
           desc: 'Native file to import on another device and continue.',
+        },
+        pdf: {
+          label: 'Multi-page PDF',
+          desc: 'One page per screen, with the screen name, ready to send by email.',
         },
         prompt: {
           label: 'AI prompt',

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
-import { drawElement } from '../lib/design.js';
+import { drawElement, hitTestElement } from '../lib/design.js';
 import { findScreens } from '../lib/designSpec.js';
 import { useI18n } from '../lib/i18n.jsx';
 
@@ -31,6 +31,7 @@ export default function DesignPresentation({ design, onClose }) {
   const canvasRef = useRef(null);
   const frameRef = useRef(null);
   const swipeRef = useRef(null);
+  const layoutRef = useRef(null);
   const slide = slides[Math.min(index, slides.length - 1)];
 
   useEffect(() => {
@@ -75,6 +76,7 @@ export default function DesignPresentation({ design, onClose }) {
     ctx.fillRect(bounds.x, bounds.y, bounds.w, bounds.h);
     for (const el of slide.elements) drawElement(ctx, el);
     ctx.restore();
+    layoutRef.current = { ox, oy, scale, bounds };
     // Thin accent frame around the slide.
     ctx.save();
     ctx.strokeStyle = '#3b3b44';
@@ -142,8 +144,22 @@ export default function DesignPresentation({ design, onClose }) {
     if (!start) return;
     const dx = event.clientX - start.x;
     const dy = event.clientY - start.y;
-    if (Math.abs(dx) < 44 || Math.abs(dx) < Math.abs(dy)) return;
-    go(dx < 0 ? 1 : -1);
+    if (Math.abs(dx) >= 44 && Math.abs(dx) >= Math.abs(dy)) {
+      go(dx < 0 ? 1 : -1);
+      return;
+    }
+    // Tap on a hotspot: follow its screen flow.
+    if (Math.hypot(dx, dy) > 10) return;
+    const layout = layoutRef.current;
+    const frame = frameRef.current;
+    if (!layout || !frame || screens.length < 2 || !slide) return;
+    const rect = frame.getBoundingClientRect();
+    const wx = (event.clientX - rect.left - layout.ox) / layout.scale + layout.bounds.x;
+    const wy = (event.clientY - rect.top - layout.oy) / layout.scale + layout.bounds.y;
+    const hit = slide.elements.find((el) => el.flowTo && hitTestElement(el, [wx, wy], 0));
+    if (!hit) return;
+    const targetIndex = screens.findIndex((screen) => screen.id === hit.flowTo);
+    if (targetIndex >= 0) setIndex(targetIndex);
   };
 
   return (

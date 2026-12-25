@@ -559,6 +559,7 @@ Les planches de dessin (`/design`) sont réservées à la session de l'interface
 
 - Types d'éléments : `stroke`, `highlighter`, `rect`, `ellipse`, `line`, `arrow`, `text`, `note` ; champs communs `id`, `type`, `color`, `strokeWidth`, `opacity` et `groupId` optionnel (1 à 64 caractères). Chaque schéma est `.strict()`.
 - `groupId` regroupe des éléments plats en un bloc (un élément de la bibliothèque ou un groupe dupliqué) : l’interface les sélectionne, déplace, redimensionne et supprime ensemble. Un groupe peut contenir plusieurs écrans sur la même planche.
+- `componentId` (optionnel, 1 à 64 caractères) relie plusieurs groupes : les copies liées partagent les mêmes styles (couleur, épaisseur, taille de texte) éléments par éléments. `flowTo` (optionnel, 1 à 64 caractères) est l’identifiant du groupe d’écran cible d’un flux : en mode présentation, toucher l’élément ouvre cet écran.
 - Les exports PNG, SVG, JSON `noyau-design` (v1) et prompt IA sont générés côté navigateur, sans requête serveur.
 - `designCount` est exposé dans `GET /api/app/bootstrap`.
 - `manifest.webmanifest`, `sw.js` et `icons/*` sont servis par `dist/` (PWA installable).

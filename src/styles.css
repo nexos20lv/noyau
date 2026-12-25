@@ -8554,3 +8554,47 @@ a.repo-item-title:hover {
     display: none;
   }
 }
+
+/* ---------- Design components and flows ---------- */
+
+.design-component-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.design-component-box .design-panel-hint {
+  margin: 0;
+}
+
+.design-flow-section .field select {
+  width: 100%;
+  min-height: 38px;
+  padding: 0 10px;
+  border: 1px solid var(--line-strong);
+  border-radius: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+
+.design-flow-section .field select:focus {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.design-flow-section .design-panel-hint {
+  margin: 8px 0 0;
+}
+
+@media (pointer: coarse) {
+  .design-flow-section .field select {
+    min-height: 44px;
+    font-size: 16px;
+  }
+}

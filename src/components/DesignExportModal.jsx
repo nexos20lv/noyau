@@ -9,6 +9,7 @@ import {
   sceneToPngBlob,
   sceneToSvg,
 } from '../lib/design.js';
+import { buildBoardPdf } from '../lib/pdf.js';
 import { useI18n } from '../lib/i18n.jsx';
 
 function slugName(title) {
@@ -45,6 +46,7 @@ export default function DesignExportModal({ design, onClose }) {
     { id: 'png', label: t('design.export.formats.png.label'), desc: t('design.export.formats.png.desc'), copyable: false },
     { id: 'svg', label: t('design.export.formats.svg.label'), desc: t('design.export.formats.svg.desc'), copyable: true },
     { id: 'json', label: t('design.export.formats.json.label'), desc: t('design.export.formats.json.desc'), copyable: true },
+    { id: 'pdf', label: t('design.export.formats.pdf.label'), desc: t('design.export.formats.pdf.desc'), copyable: false },
     { id: 'prompt', label: t('design.export.formats.prompt.label'), desc: t('design.export.formats.prompt.desc'), copyable: true },
   ];
 
@@ -78,6 +80,10 @@ export default function DesignExportModal({ design, onClose }) {
         text: json,
         filename: `${base}.noyau-design.json`,
       };
+    }
+    if (format === 'pdf') {
+      const blob = buildBoardPdf(design, lang);
+      return { blob, filename: `${base}-planche.pdf` };
     }
     const prompt = buildAiPrompt(design, lang);
     return {

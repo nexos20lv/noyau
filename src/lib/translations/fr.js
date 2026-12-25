@@ -1072,6 +1072,20 @@ RÈGLES
       scenePaletteHint: 'Touchez une couleur pour l’utiliser sur les nouveaux éléments et sur la sélection.',
       scenePaletteEmpty: 'Aucune couleur pour le moment.',
       scenePaletteUses: '{count} utilisations',
+      component: 'Composant',
+      makeComponent: 'Créer un composant',
+      componentCopies: { one: '{count} copie liée', other: '{count} copies liées' },
+      componentHint: 'Modifiez la couleur ou l’épaisseur : toutes les copies liées suivent.',
+      componentCreateHint: 'Créez un composant pour poser des copies liées à côté de ce bloc.',
+      componentGroupOnly: 'Sélectionnez un bloc (carte, bouton, formulaire) pour en faire un composant.',
+      placeCopy: 'Poser une copie liée',
+      detachComponent: 'Détacher',
+      flowLabel: 'Flux entre écrans',
+      flowTo: 'Écran d’arrivée',
+      flowNone: 'Aucun flux',
+      flowHint: 'En mode Présenter, touchez cet élément pour ouvrir l’écran choisi. La flèche apparaît sur la planche.',
+      flowNoSelection: 'Sélectionnez un bouton ou un texte pour le relier à un écran.',
+      flowNoScreens: 'Ajoutez au moins deux écrans sur la planche pour créer un flux.',
     },
     shortcutsHint: 'Astuce : Maj dessine un carré, Ctrl/⌘ Z annule, Suppr supprime. Deux doigts déplacent et zooment la vue.',
     devPrompt: {
@@ -1199,6 +1213,10 @@ RÈGLES
         json: {
           label: 'JSON NOYAU',
           desc: 'Fichier natif à réimporter sur un autre appareil pour continuer.',
+        },
+        pdf: {
+          label: 'PDF multi-pages',
+          desc: 'Une page par écran, avec le nom de l’écran, prête à envoyer par mail.',
         },
         prompt: {
           label: 'Prompt IA',
