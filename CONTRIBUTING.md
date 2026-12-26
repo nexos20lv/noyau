@@ -116,15 +116,19 @@ Le workflow a besoin de `contents: write` et `actions: write`. Un tag poussé av
 
 La dernière étape publie le paquet npm `noyau-cli` sur npm (`npm publish ./packages/noyau-cli`) :
 
-- si le secret `NPM_TOKEN` est absent, l'étape affiche un avis et s'arrête sans échec ;
 - si `noyau-cli@X.Y.Z` est déjà publié, elle ne fait rien (un push `main` ultérieur ne republie pas) ;
-- sinon, elle relance `npm run sync:cli`, vérifie que `packages/noyau-cli` ne change pas (`git diff --exit-code`), publie avec un fichier `.npmrc` temporaire, puis vérifie la version avec `npm view`.
+- sinon, elle relance `npm run sync:cli`, vérifie que `packages/noyau-cli` ne change pas (`git diff --exit-code`), publie, puis vérifie la version avec `npm view` ;
+- avec le secret `NPM_TOKEN`, elle publie avec un fichier `.npmrc` temporaire ;
+- sans `NPM_TOKEN`, elle publie par **Trusted Publishing** : le workflow échange un jeton OIDC GitHub Actions (`id-token: write`) contre un jeton npm court, après `npm install -g npm@latest` (npm ≥ 11.5.1 requis).
 
 Ne modifiez jamais un tag déjà publié : créez une nouvelle version correctif.
 
 ### Paquet npm `noyau-cli`
 
-Le paquet est publié automatiquement par le workflow **Release** (étape « Publish noyau-cli to npm ») à chaque nouvelle version, avec le secret GitHub Actions `NPM_TOKEN`. Créez un jeton npm (type **Automation**, ou **Granular** avec l'accès lecture/écriture au paquet `noyau-cli` et à l'organisation ou au compte propriétaire) dans npm, puis ajoutez-le dans **Settings → Secrets and variables → Actions → `NPM_TOKEN`** du dépôt GitHub. Ne l'écrivez jamais dans le dépôt.
+Le paquet est publié automatiquement par le workflow **Release** (étape « Publish noyau-cli to npm ») à chaque nouvelle version. Deux méthodes :
+
+- **Trusted Publishing (recommandé, sans secret)** : sur https://www.npmjs.com/package/noyau-cli/access, section **Trusted Publishing**, ajoutez un éditeur GitHub Actions avec le propriétaire `nexos20lv`, le dépôt `noyau` et le fichier de workflow `release.yml` (environnement vide), puis supprimez le secret `NPM_TOKEN` s'il existe. Le workflow utilise alors OIDC (`id-token: write`).
+- **Jeton npm** : créez un jeton **Granular** dans npm (https://www.npmjs.com/settings/nexos20/tokens → **Generate New Token**) avec l'accès **Read and write** sur le paquet `noyau-cli`, et cochez **Bypass two-factor authentication**. Sans cette case (ou avec un ancien jeton Classic « Publish »), npm répond `EOTP` et refuse la publication en CI. Ajoutez le jeton dans **Settings → Secrets and variables → Actions → `NPM_TOKEN`** du dépôt GitHub.
 
 Après la fusion sur `main`, vérifiez `npm view noyau-cli version`. Pour publier une version déjà fusionnée (secret ajouté après coup, ou publication npm échouée) : relancez le workflow **Release** depuis l'onglet Actions (`Run workflow`), ou depuis un poste authentifié (`npm login`) :
 

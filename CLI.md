@@ -18,7 +18,7 @@ node bin/noyau.js --help  # sans installation
 docker compose exec noyau node /app/bin/noyau.js --version
 ```
 
-Le paquet npm se trouve dans `packages/noyau-cli/` (sans dépendance, Node.js `>= 22.12`). Il est publié sur npm par le workflow **Release** à chaque version (secret `NPM_TOKEN`), une seule fois par numéro de version. Après modification de `bin/`, `cli/` ou `shared/mcp.js` :
+Le paquet npm se trouve dans `packages/noyau-cli/` (sans dépendance, Node.js `>= 22.12`). Il est publié sur npm par le workflow **Release** à chaque version (Trusted Publishing OIDC recommandé, ou secret `NPM_TOKEN`), une seule fois par numéro de version. Après modification de `bin/`, `cli/` ou `shared/mcp.js` :
 
 ```bash
 npm run sync:cli     # copie bin/, cli/ et shared/mcp.js dans packages/noyau-cli/

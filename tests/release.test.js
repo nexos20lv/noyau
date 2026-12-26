@@ -53,8 +53,13 @@ test('NOYAU — publication des versions', async (t) => {
     assert.match(workflow, /npm view "noyau-cli@\$\{VERSION\}" version/);
     assert.match(workflow, /npm run sync:cli/);
     assert.match(workflow, /git diff --exit-code -- packages\/noyau-cli/);
-    assert.match(workflow, /NPM_CONFIG_USERCONFIG="\$RUNNER_TEMP\/npmrc" npm publish|npm publish \.\/packages\/noyau-cli/);
+    assert.match(workflow, /NPM_CONFIG_USERCONFIG="\$RUNNER_TEMP\/npmrc"/);
+    assert.match(workflow, /npm publish \.\/packages\/noyau-cli/);
     assert.match(workflow, /NPM_TOKEN: \$\{\{ secrets\.NPM_TOKEN \}\}/);
+    // Repli sans secret : Trusted Publishing (OIDC).
+    assert.match(workflow, /id-token: write/);
+    assert.match(workflow, /npm install -g npm@latest/);
+    assert.match(workflow, /::add-mask::\$\{NPM_TOKEN\}/);
     // Le jeton n'apparaît jamais en clair dans le fichier de workflow.
     assert.doesNotMatch(workflow, /npm_[A-Za-z0-9]{20,}/);
   });

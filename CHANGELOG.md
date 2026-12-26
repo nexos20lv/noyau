@@ -6,6 +6,8 @@ Toutes les modifications notables de NOYAU sont documentées dans ce fichier. Le
 
 ### Ajouté
 
+- **Publication npm sans jeton (Trusted Publishing)** : sans secret `NPM_TOKEN`, le workflow **Release** publie `noyau-cli` avec l’échange OIDC GitHub Actions (`id-token: write`, `npm install -g npm@latest` pour npm ≥ 11.5.1). Il faut d’abord ajouter un Trusted Publisher GitHub Actions (`nexos20lv`, `noyau`, `release.yml`) dans les réglages npm du paquet. Le secret `NPM_TOKEN` reste accepté (jeton Granular avec **Bypass two-factor authentication** ; sinon npm répond `EOTP`). Le jeton est masqué dans les journaux (`::add-mask::`). Un passage sans jeton ni Trusted Publisher échoue désormais avec une erreur explicite au lieu d’un avis.
+
 - **Logo de la page Docker Hub** : `DOCKERHUB.md` commence désormais par le logo NOYAU (`public/icons/icon-512.png`, 96 × 96, centré) au-dessus du titre. Le test de l’aperçu vérifie sa présence. L’icône carrée du dépôt (à côté du nom) dépend du Gravatar du compte Docker Hub et ne peut pas être changée par l’API.
 
 - **Publication npm automatique de `noyau-cli`** : le workflow **Release** publie `noyau-cli` sur npm une seule fois par version, comme pour les images Docker. Il ignore la publication si `noyau-cli@X.Y.Z` existe déjà, et affiche un avis sans échouer si le secret `NPM_TOKEN` est absent. Avant l’envoi, il relance `npm run sync:cli` et vérifie que les copies de `packages/noyau-cli` sont identiques aux sources (`node scripts/release-notes.mjs --check` fait aussi ce contrôle). Les notes de release ajoutent la section **Paquet npm** avec `npm install -g noyau-cli@X.Y.Z`.

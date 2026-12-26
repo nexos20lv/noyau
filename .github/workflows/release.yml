@@ -8,6 +8,7 @@ on:
 permissions:
   contents: write
   actions: write
+  id-token: write
 
 concurrency:
   group: release-main
@@ -88,10 +89,6 @@ jobs:
         run: |
           set -euo pipefail
           VERSION="${TAG#v}"
-          if [ -z "$NPM_TOKEN" ]; then
-            echo "::notice title=npm ignoré::Ajoutez le secret NPM_TOKEN pour publier noyau-cli sur npm."
-            exit 0
-          fi
           published=$(npm view "noyau-cli@${VERSION}" version 2>/dev/null || true)
           if [ -n "$published" ]; then
             echo "noyau-cli ${VERSION} est déjà publié sur npm."
@@ -100,8 +97,17 @@ jobs:
           # Le paquet contient des copies : on vérifie qu'elles sont identiques aux sources.
           npm run sync:cli
           git diff --exit-code -- packages/noyau-cli
-          echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > "$RUNNER_TEMP/npmrc"
-          export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc"
-          npm publish ./packages/noyau-cli
-          rm -f "$RUNNER_TEMP/npmrc"
+          if [ -n "$NPM_TOKEN" ]; then
+            # Jeton npm (Granular avec « Bypass two-factor authentication », ou Automation).
+            echo "::add-mask::${NPM_TOKEN}"
+            echo "//registry.npmjs.org/:_authToken=${NPM_TOKEN}" > "$RUNNER_TEMP/npmrc"
+            export NPM_CONFIG_USERCONFIG="$RUNNER_TEMP/npmrc"
+            npm publish ./packages/noyau-cli
+            rm -f "$RUNNER_TEMP/npmrc"
+          else
+            # Trusted Publishing : échange OIDC GitHub Actions contre un jeton npm (sans secret).
+            # Nécessite npm >= 11.5.1 et un Trusted Publisher configuré sur le paquet noyau-cli.
+            npm install -g npm@latest
+            npm publish ./packages/noyau-cli
+          fi
           npm view "noyau-cli@${VERSION}" version
