@@ -16,6 +16,7 @@
 <p align="center">
   <a href="https://github.com/nexos20lv/noyau/actions/workflows/ci.yml"><img src="https://github.com/nexos20lv/noyau/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
   <a href="https://github.com/nexos20lv/noyau/actions/workflows/docker.yml"><img src="https://github.com/nexos20lv/noyau/actions/workflows/docker.yml/badge.svg" alt="Docker" /></a>
+  <a href="https://www.npmjs.com/package/noyau-cli"><img src="https://img.shields.io/npm/v/noyau-cli?logo=npm&amp;logoColor=white" alt="npm noyau-cli" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/licence-MIT-8957e5" alt="Licence MIT" /></a>
   <img src="https://img.shields.io/badge/Node.js-%E2%89%A5%2022.12-339933?logo=node.js&amp;logoColor=white" alt="Node.js ≥ 22.12" />
   <img src="https://img.shields.io/badge/API-REST%20v1-8957e5" alt="API REST v1" />
