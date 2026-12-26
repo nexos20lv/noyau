@@ -928,7 +928,9 @@ test('NOYAU — socle backend, API et sécurité', async (t) => {
 
     const logs = boot.json.data.auditLogs;
     assert.ok(logs.length > 10);
-    assert.equal(logs.every((log) => log.path.startsWith('/api/v1')), true);
+    // Le journal contient les appels /api/v1, plus la création et la révocation de clés depuis l'UI.
+    const isAuditedPath = (path) => path.startsWith('/api/v1') || path === '/api/app/keys' || path.startsWith('/api/app/keys/');
+    assert.equal(logs.every((log) => isAuditedPath(log.path)), true);
     assert.equal(logs.every((log) => !log.path.includes('?')), true);
     assert.equal(logs.every((log) => log.method && log.createdAt && log.statusCode), true);
     assert.equal(logs.some((log) => log.statusCode === 401 && log.keyPrefix === null), true);

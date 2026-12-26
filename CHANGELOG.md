@@ -11,6 +11,10 @@ Toutes les modifications notables de NOYAU sont documentées dans ce fichier. Le
 - **Logo de la page Docker Hub** : `DOCKERHUB.md` commence désormais par le logo NOYAU (`public/icons/icon-512.png`, 96 × 96, centré) au-dessus du titre. Le test de l’aperçu vérifie sa présence. L’icône carrée du dépôt (à côté du nom) dépend du Gravatar du compte Docker Hub et ne peut pas être changée par l’API.
 
 - **Publication npm automatique de `noyau-cli`** : le workflow **Release** publie `noyau-cli` sur npm une seule fois par version, comme pour les images Docker. Il ignore la publication si `noyau-cli@X.Y.Z` existe déjà, et affiche un avis sans échouer si le secret `NPM_TOKEN` est absent. Avant l’envoi, il relance `npm run sync:cli` et vérifie que les copies de `packages/noyau-cli` sont identiques aux sources (`node scripts/release-notes.mjs --check` fait aussi ce contrôle). Les notes de release ajoutent la section **Paquet npm** avec `npm install -g noyau-cli@X.Y.Z`.
+### Corrigé
+
+- **CI (tests)** : la suite `tests/api.test.js` vérifiait que tous les chemins du journal d’audit commencent par `/api/v1`. Or la création et la révocation de clés depuis l’interface (`POST /api/app/keys`, `DELETE /api/app/keys/:id`) y sont aussi inscrites. Le test accepte désormais ces deux routes ; les 83 tests passent.
+
 ## [1.5.0] — 2026-12-25
 
 ### Ajouté
